@@ -7,6 +7,8 @@ import {
   syncMindmaps,
 } from "@excalidraw/element";
 
+import type { NonDeletedExcalidrawElement } from "@excalidraw/element/types";
+
 import { actionCopy, actionDuplicateSelection } from "../actions";
 import {
   actionChangeStrokeColor,
@@ -29,13 +31,16 @@ import {
 const { h } = window;
 
 const topics = () =>
-  h.elements.filter((el) => !el.isDeleted && getMindmapNodeData(el));
+  h.elements.filter(
+    (el) => !el.isDeleted && getMindmapNodeData(el),
+  ) as NonDeletedExcalidrawElement[];
 const connectors = () =>
   h.elements.filter(
     (el) => !el.isDeleted && el.customData?.mindmap?.type === "edge",
-  );
+  ) as NonDeletedExcalidrawElement[];
 const root = () => topics().find((el) => !getMindmapNodeData(el)!.parentId)!;
-const children = (id: string) => getMindmapChildren(h.elements, id);
+const children = (id: string) =>
+  getMindmapChildren(h.elements, id) as NonDeletedExcalidrawElement[];
 
 /** finishes the open text editor with the given key */
 const submit = async (value: string, key: string) => {
@@ -181,7 +186,7 @@ describe("mind map", () => {
     API.setSelectedElements([main()]);
     act(() => {
       h.app.actionManager.executeAction(actionChangeStrokeColor, "api", {
-        currentItemStrokeColor: "#123456",
+        color: "#123456",
       });
     });
     expect(sub().strokeColor).toBe("#123456");

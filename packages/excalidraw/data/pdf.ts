@@ -1,4 +1,4 @@
-import { exportToCanvas } from "../scene/export";
+import { exportScene, getExportConfigFromAppState } from "../scene/export";
 
 import { fileSave } from "./filesystem";
 
@@ -97,20 +97,22 @@ export const exportToPdf = async (
   name: string,
 ) => {
   let size = { width: 0, height: 0 };
-  const canvas = await exportToCanvas(
-    elements,
-    { ...appState, exportWithDarkMode: false },
-    files,
-    { exportBackground: true, viewBackgroundColor: "#ffffff" },
-    (width, height) => {
-      size = { width, height };
-      const scale = Math.min(3, Math.sqrt(MAX_PIXELS / (width * height)));
-      const target = document.createElement("canvas");
-      target.width = width * scale;
-      target.height = height * scale;
-      return { canvas: target, scale };
+  const canvas = await exportScene({
+    type: "canvas",
+    data: { elements, files },
+    config: {
+      ...getExportConfigFromAppState({
+        ...appState,
+        exportWithDarkMode: false,
+        exportBackground: true,
+        viewBackgroundColor: "#ffffff",
+      }),
+      scale: (width: number, height: number) => {
+        size = { width, height };
+        return Math.min(3, Math.sqrt(MAX_PIXELS / (width * height)));
+      },
     },
-  );
+  });
 
   // handed over as a promise so the save dialog can open right away
   const blob = new Promise<Blob>((resolve, reject) => {

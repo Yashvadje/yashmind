@@ -1,3 +1,5 @@
+import type { FontFamily } from "@excalidraw/common";
+
 /**
  * Mind maps built from ordinary Excalidraw elements.
  *
@@ -25,7 +27,6 @@ import { wrapText } from "./textWrapping";
 import type {
   ExcalidrawElement,
   ExcalidrawTextElement,
-  FontFamilyValues,
 } from "./types";
 
 export type MindmapSide = "left" | "right";
@@ -202,7 +203,7 @@ type TopicStyle = Pick<
 >;
 
 type TopicOptions = {
-  fontFamily: FontFamilyValues;
+  fontFamily: FontFamily;
   /** subtopics look like the topic they hang from */
   parent?: ExcalidrawElement | null;
 };

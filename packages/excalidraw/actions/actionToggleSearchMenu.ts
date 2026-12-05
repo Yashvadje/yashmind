@@ -5,13 +5,11 @@ import {
   DEFAULT_SIDEBAR,
 } from "@excalidraw/common";
 
-import { CaptureUpdateAction } from "@excalidraw/element";
+import { CaptureUpdateAction } from "@excalidraw/history";
 
 import { searchIcon } from "../components/icons";
 
 import { register } from "./register";
-
-import type { AppState } from "../types";
 
 export const actionToggleSearchMenu = register({
   name: "searchMenu",
@@ -52,7 +50,7 @@ export const actionToggleSearchMenu = register({
       captureUpdate: CaptureUpdateAction.EVENTUALLY,
     };
   },
-  checked: (appState: AppState) => appState.gridModeEnabled,
+  checked: (appState) => appState.gridModeEnabled,
   predicate: (element, appState, props) => {
     return props.gridModeEnabled === undefined;
   },

@@ -14,12 +14,16 @@ import {
   actionToggleMidpointSnapping,
   actionToggleObjectsSnapMode,
   actionToggleSearchMenu,
+  actionToggleShowHints,
+  actionToggleMinimap,
   actionNewMindmap,
   actionToggleStats,
   actionToggleTheme,
   actionToggleZenMode,
 } from "../../actions";
 import { actionToggleViewMode } from "../../actions/actionToggleViewMode";
+import { resolveInputDevice } from "../../appState";
+
 import { getShortcutFromShortcutName } from "../../actions/shortcuts";
 import { trackEvent } from "../../analytics";
 import { exportToPdf } from "../../data/pdf";
@@ -34,7 +38,7 @@ import {
   useAppProps,
   useApp,
   useEditorInterface,
-} from "../App";
+} from "../App.context";
 import { openConfirmModal } from "../OverwriteConfirm/OverwriteConfirmState";
 import Trans from "../Trans";
 import DropdownMenuItem from "../dropdownMenu/DropdownMenuItem";
@@ -67,6 +71,8 @@ import {
 import { saveStylePanelPinned } from "./stylePanelPreference";
 
 import "./DefaultItems.scss";
+
+import type { InputDevice } from "../../types";
 
 export const LoadScene = () => {
   const { t } = useI18n();
@@ -260,7 +266,7 @@ export const NewMindmap = () => {
     <DropdownMenuItem
       data-testid="new-mindmap-button"
       onSelect={() => actionManager.executeAction(actionNewMindmap)}
-      shortcut="Alt+M"
+      shortcut="Alt+Shift+M"
       aria-label={t("labels.newMindmap")}
     >
       {t("labels.newMindmap")}
@@ -556,6 +562,40 @@ const PreferencesBoxSelectionModeItem = () => {
   );
 };
 
+const PreferencesInputDeviceItem = () => {
+  const { t } = useI18n();
+  const appState = useUIAppState();
+  const setAppState = useExcalidrawSetAppState();
+
+  return (
+    <DropdownMenuItemContentRadio<Exclude<InputDevice, "auto">>
+      name="inputDevice"
+      icon={emptyIcon}
+      // `auto` isn't offered yet; the radio shows what it resolves to
+      value={resolveInputDevice(appState.inputDevice)}
+      onChange={(value) => {
+        setAppState({
+          inputDevice: value,
+        });
+      }}
+      choices={[
+        {
+          value: "trackpad",
+          label: t("labels.inputDeviceTrackpad"),
+          ariaLabel: t("labels.inputDeviceTrackpad"),
+        },
+        {
+          value: "mouse",
+          label: t("labels.inputDeviceMouse"),
+          ariaLabel: t("labels.inputDeviceMouse"),
+        },
+      ]}
+    >
+      {t("labels.inputDevice")}
+    </DropdownMenuItemContentRadio>
+  );
+};
+
 const PreferencesToggleSnapModeItem = () => {
   const { t } = useI18n();
   const actionManager = useExcalidrawActionManager();
@@ -608,6 +648,23 @@ const PreferencesToggleMidpointSnappingItem = () => {
   );
 };
 
+const PreferencesToggleShowHintsItem = () => {
+  const { t } = useI18n();
+  const actionManager = useExcalidrawActionManager();
+  const appState = useUIAppState();
+  return (
+    <DropdownMenuItemCheckbox
+      checked={appState.showHints}
+      onSelect={(event) => {
+        actionManager.executeAction(actionToggleShowHints);
+        event.preventDefault();
+      }}
+    >
+      {t("labels.showHints")}
+    </DropdownMenuItemCheckbox>
+  );
+};
+
 export const PreferencesToggleGridModeItem = () => {
   const { t } = useI18n();
   const actionManager = useExcalidrawActionManager();
@@ -649,6 +706,9 @@ const PreferencesToggleViewModeItem = () => {
   const { t } = useI18n();
   const actionManager = useExcalidrawActionManager();
   const appState = useUIAppState();
+  if (!actionManager.isActionEnabled(actionToggleViewMode)) {
+    return null;
+  }
   return (
     <DropdownMenuItemCheckbox
       checked={appState.viewModeEnabled}
@@ -659,6 +719,26 @@ const PreferencesToggleViewModeItem = () => {
       }}
     >
       {t("labels.viewMode")}
+    </DropdownMenuItemCheckbox>
+  );
+};
+
+const PreferencesToggleMinimapItem = () => {
+  const { t } = useI18n();
+  const actionManager = useExcalidrawActionManager();
+  const appState = useUIAppState();
+  if (!actionManager.isActionEnabled(actionToggleMinimap)) {
+    return null;
+  }
+  return (
+    <DropdownMenuItemCheckbox
+      checked={appState.minimapEnabled}
+      onSelect={(event) => {
+        actionManager.executeAction(actionToggleMinimap);
+        event.preventDefault();
+      }}
+    >
+      {t("labels.minimap")}
     </DropdownMenuItemCheckbox>
   );
 };
@@ -698,14 +778,17 @@ export const Preferences = ({
         {children || (
           <>
             <PreferencesBoxSelectionModeItem />
+            <PreferencesInputDeviceItem />
             <PreferencesToggleToolLockItem />
             <PreferencesToggleSnapModeItem />
             <PreferencesToggleGridModeItem />
             <PreferencesToggleZenModeItem />
             <PreferencesToggleViewModeItem />
+            <PreferencesToggleMinimapItem />
             <PreferencesToggleElementPropertiesItem />
             <PreferencesToggleArrowBindingItem />
             <PreferencesToggleMidpointSnappingItem />
+            <PreferencesToggleShowHintsItem />
           </>
         )}
         {additionalItems}
@@ -716,12 +799,15 @@ export const Preferences = ({
 
 Preferences.ToggleToolLock = PreferencesToggleToolLockItem;
 Preferences.BoxSelectionMode = PreferencesBoxSelectionModeItem;
+Preferences.InputDevice = PreferencesInputDeviceItem;
 Preferences.ToggleSnapMode = PreferencesToggleSnapModeItem;
 Preferences.ToggleArrowBinding = PreferencesToggleArrowBindingItem;
 Preferences.ToggleMidpointSnapping = PreferencesToggleMidpointSnappingItem;
+Preferences.ToggleShowHints = PreferencesToggleShowHintsItem;
 Preferences.ToggleGridMode = PreferencesToggleGridModeItem;
 Preferences.ToggleZenMode = PreferencesToggleZenModeItem;
 Preferences.ToggleViewMode = PreferencesToggleViewModeItem;
+Preferences.ToggleMinimap = PreferencesToggleMinimapItem;
 Preferences.ToggleElementProperties = PreferencesToggleElementPropertiesItem;
 
 Preferences.displayName = "Preferences";

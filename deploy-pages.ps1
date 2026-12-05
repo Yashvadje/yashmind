@@ -12,7 +12,7 @@ $env:BASE_PATH = "/yashmind/"
 $env:NODE_OPTIONS = "--max-old-space-size=4096"
 Push-Location "$root\excalidraw-app"
 try {
-  yarn build:app:docker
+  corepack pnpm build:app:docker
   if ($LASTEXITCODE) { throw "Build failed." }
 } finally {
   Pop-Location

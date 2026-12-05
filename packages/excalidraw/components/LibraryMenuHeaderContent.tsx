@@ -11,12 +11,12 @@ import { useAtom } from "../editor-jotai";
 import { useLibraryCache } from "../hooks/useLibraryItemSvg";
 import { t } from "../i18n";
 
-import { useApp, useExcalidrawSetAppState } from "./App";
+import { useApp, useExcalidrawSetAppState } from "./App.context";
 import ConfirmDialog from "./ConfirmDialog";
 import { Dialog } from "./Dialog";
-import { isLibraryMenuOpenAtom } from "./LibraryMenu";
+import { isLibraryMenuOpenAtom } from "./libraryMenuAtoms";
 import PublishLibrary from "./PublishLibrary";
-import { ToolButton } from "./ToolButton";
+import { IconButton } from "./IconButton";
 import Trans from "./Trans";
 import DropdownMenu from "./dropdownMenu/DropdownMenu";
 import {
@@ -127,7 +127,7 @@ export const LibraryDropdownMenuButton: React.FC<{
             )}
           />
         </p>
-        <ToolButton
+        <IconButton
           type="button"
           title={t("buttons.close")}
           aria-label={t("buttons.close")}

@@ -6,7 +6,7 @@ import {
   DEFAULT_SIDEBAR,
   EVENT,
   KEYS,
-  capitalizeString,
+  arrayToMap,
   isWritableElement,
 } from "@excalidraw/common";
 
@@ -36,7 +36,7 @@ import {
   useAppProps,
   useExcalidrawActionManager,
   useExcalidrawSetAppState,
-} from "../App";
+} from "../App.context";
 import { Dialog } from "../Dialog";
 import { InlineIcon } from "../InlineIcon";
 import { TextField } from "../TextField";
@@ -54,7 +54,7 @@ import {
   historyCommandIcon,
 } from "../icons";
 
-import { SHAPES } from "../shapes";
+import { TOOLS, getToolLetter } from "../Tools";
 import { canChangeBackgroundColor, canChangeStrokeColor } from "../Actions";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { activeConfirmDialogAtom } from "../ActiveConfirmDialog";
@@ -75,23 +75,24 @@ import {
 import * as defaultItems from "./defaultCommandPaletteItems";
 import "./CommandPalette.scss";
 
+import { DEFAULT_CATEGORIES } from "./categories";
+
 import type { CommandPaletteItem } from "./types";
+import type { ToolbarToolType } from "../Tools";
 import type { AppProps, AppState, LibraryItem, UIAppState } from "../../types";
 import type { ShortcutName } from "../../actions/shortcuts";
 import type { TranslationKeys } from "../../i18n";
 import type { Action } from "../../actions/types";
 
-const lastUsedPaletteItem = atom<CommandPaletteItem | null>(null);
+const lastUsedPaletteItemIdAtom = atom<string | null>(null);
 
-export const DEFAULT_CATEGORIES = {
-  app: "App",
-  export: "Export",
-  tools: "Tools",
-  editor: "Editor",
-  elements: "Elements",
-  links: "Links",
-  library: "Library",
-};
+const getCommandId = (command: CommandPaletteItem) =>
+  command.id ?? command.label;
+
+const isSameCommand = (
+  a: CommandPaletteItem | null,
+  b: CommandPaletteItem | null,
+) => !!a && !!b && getCommandId(a) === getCommandId(b);
 
 const getCategoryOrder = (category: string) => {
   switch (category) {
@@ -205,7 +206,7 @@ function CommandPaletteInner({
   const appProps = useAppProps();
   const actionManager = useExcalidrawActionManager();
 
-  const [lastUsed, setLastUsed] = useAtom(lastUsedPaletteItem);
+  const [lastUsedId, setLastUsedId] = useAtom(lastUsedPaletteItemIdAtom);
   const [allCommands, setAllCommands] = useState<
     MarkRequired<CommandPaletteItem, "haystack" | "order">[] | null
   >(null);
@@ -227,6 +228,7 @@ function CommandPaletteInner({
             !!libraryItem.name,
         )
         .map((libraryItem) => ({
+          id: libraryItem.id,
           label: libraryItem.name,
           icon: (
             <LibraryItemIcon
@@ -261,7 +263,7 @@ function CommandPaletteInner({
           label = t(
             action.label(
               app.scene.getNonDeletedElements(),
-              uiAppState as AppState,
+              uiAppState,
               app,
             ) as unknown as TranslationKeys,
           );
@@ -290,6 +292,7 @@ function CommandPaletteInner({
       ) => CommandPaletteItem,
     ): CommandPaletteItem => {
       const command: CommandPaletteItem = {
+        id: action.name,
         label: getActionLabel(action),
         icon: getActionIcon(action),
         category,
@@ -313,6 +316,7 @@ function CommandPaletteInner({
         actionManager.actions.copy,
         actionManager.actions.deleteSelectedElements,
         actionManager.actions.wrapSelectionInFrame,
+        actionManager.actions.toggleWrap,
         actionManager.actions.copyStyles,
         actionManager.actions.pasteStyles,
         actionManager.actions.bringToFront,
@@ -356,12 +360,6 @@ function CommandPaletteInner({
           }),
         ),
       );
-      const toolCommands: CommandPaletteItem[] = [
-        actionManager.actions.toggleHandTool,
-        actionManager.actions.setFrameAsActiveTool,
-        actionManager.actions.toggleLassoTool,
-      ].map((action) => actionToCommand(action, DEFAULT_CATEGORIES.tools));
-
       const editorCommands: CommandPaletteItem[] = [
         actionManager.actions.undo,
         actionManager.actions.redo,
@@ -372,7 +370,9 @@ function CommandPaletteInner({
         actionManager.actions.zenMode,
         actionManager.actions.viewMode,
         actionManager.actions.gridMode,
+        actionManager.actions.minimap,
         actionManager.actions.objectsSnapMode,
+        actionManager.actions.showHints,
         actionManager.actions.toggleShortcuts,
         actionManager.actions.selectAll,
         actionManager.actions.toggleElementLock,
@@ -391,6 +391,7 @@ function CommandPaletteInner({
         ...elementsCommands,
         ...editorCommands,
         {
+          id: actionClearCanvas.name,
           label: getActionLabel(actionClearCanvas),
           icon: getActionIcon(actionClearCanvas),
           shortcut: getShortcutFromShortcutName(
@@ -492,7 +493,11 @@ function CommandPaletteInner({
             const selectedElements = getSelectedElements(elements, appState);
             return (
               selectedElements.length > 0 &&
-              canChangeBackgroundColor(appState, selectedElements)
+              canChangeBackgroundColor(
+                appState,
+                selectedElements,
+                arrayToMap(elements),
+              )
             );
           },
           perform: () => {
@@ -514,47 +519,41 @@ function CommandPaletteInner({
             }));
           },
         },
-        ...SHAPES.reduce((acc: CommandPaletteItem[], shape) => {
-          const { value, icon, key, numericKey } = shape;
+        ...(Object.keys(TOOLS) as ToolbarToolType[]).reduce(
+          (acc: CommandPaletteItem[], value) => {
+            const config = TOOLS[value];
 
-          if (
-            appProps.UIOptions.tools?.[
-              value as Extract<
-                typeof value,
-                keyof AppProps["UIOptions"]["tools"]
-              >
-            ] === false
-          ) {
+            if (
+              appProps.UIOptions.tools?.[
+                value as Extract<
+                  typeof value,
+                  keyof AppProps["UIOptions"]["tools"]
+                >
+              ] === false
+            ) {
+              return acc;
+            }
+
+            const shortcut = getToolLetter(value) || config.numericKey;
+
+            const command: CommandPaletteItem = {
+              label: t(`toolBar.${value}`),
+              category: DEFAULT_CATEGORIES.tools,
+              shortcut,
+              icon: config.icon,
+              keywords: ["toolbar"],
+              viewMode: false,
+              perform: () => {
+                app.setActiveTool({ type: value }, { toggle: false });
+              },
+            };
+
+            acc.push(command);
+
             return acc;
-          }
-
-          const letter =
-            key && capitalizeString(typeof key === "string" ? key : key[0]);
-          const shortcut = letter || numericKey;
-
-          const command: CommandPaletteItem = {
-            label: t(`toolBar.${value}`),
-            category: DEFAULT_CATEGORIES.tools,
-            shortcut,
-            icon,
-            keywords: ["toolbar"],
-            viewMode: false,
-            perform: ({ event }) => {
-              if (value === "image") {
-                app.setActiveTool({
-                  type: value,
-                });
-              } else {
-                app.setActiveTool({ type: value });
-              }
-            },
-          };
-
-          acc.push(command);
-
-          return acc;
-        }, []),
-        ...toolCommands,
+          },
+          [],
+        ),
         {
           label: t("toolBar.lock"),
           category: DEFAULT_CATEGORIES.tools,
@@ -625,22 +624,18 @@ function CommandPaletteInner({
       });
 
       setAllCommands(allCommands);
-      setLastUsed(
-        [...allCommands, ...libraryCommands].find(
-          (command) => command.label === lastUsed?.label,
-        ) ?? null,
-      );
     }
-  }, [
-    stableDeps,
-    app,
-    actionManager,
-    setAllCommands,
-    lastUsed?.label,
-    setLastUsed,
-    setAppState,
-    libraryCommands,
-  ]);
+  }, [stableDeps, app, actionManager, setAllCommands, setAppState]);
+
+  // looked up by id so that commands whose label flips with state
+  // (e.g. "Dark mode" ↔ "Light mode") stay the last used one
+  const lastUsed = useMemo(
+    () =>
+      [...(allCommands ?? []), ...libraryCommands].find(
+        (command) => getCommandId(command) === lastUsedId,
+      ) ?? null,
+    [lastUsedId, allCommands, libraryCommands],
+  );
 
   const [commandSearch, setCommandSearch] = useState("");
   const [currentCommand, setCurrentCommand] =
@@ -669,7 +664,7 @@ function CommandPaletteInner({
       document.body.classList.add("excalidraw-animations-disabled");
       closeCommandPalette(() => {
         command.perform({ actionManager, event });
-        setLastUsed(command);
+        setLastUsedId(getCommandId(command));
 
         requestAnimationFrame(() => {
           document.body.classList.remove("excalidraw-animations-disabled");
@@ -716,8 +711,8 @@ function CommandPaletteInner({
 
     if (event.key === KEYS.ARROW_UP) {
       event.preventDefault();
-      const index = matchingCommands.findIndex(
-        (item) => item.label === currentCommand?.label,
+      const index = matchingCommands.findIndex((item) =>
+        isSameCommand(item, currentCommand),
       );
 
       if (shouldConsiderLastUsed) {
@@ -756,8 +751,8 @@ function CommandPaletteInner({
 
     if (event.key === KEYS.ARROW_DOWN) {
       event.preventDefault();
-      const index = matchingCommands.findIndex(
-        (item) => item.label === currentCommand?.label,
+      const index = matchingCommands.findIndex((item) =>
+        isSameCommand(item, currentCommand),
       );
 
       if (shouldConsiderLastUsed) {
@@ -855,9 +850,7 @@ function CommandPaletteInner({
       setCommandsByCategory(
         getNextCommandsByCategory(
           showLastUsed
-            ? matchingCommands.filter(
-                (command) => command.label !== lastUsed?.label,
-              )
+            ? matchingCommands.filter((command) => command !== lastUsed)
             : matchingCommands,
         ),
       );
@@ -934,7 +927,7 @@ function CommandPaletteInner({
             </div>
             <CommandItem
               command={lastUsed}
-              isSelected={lastUsed.label === currentCommand?.label}
+              isSelected={isSameCommand(lastUsed, currentCommand)}
               onClick={(event) => executeCommand(lastUsed, event)}
               disabled={!isCommandAvailable(lastUsed)}
               onMouseMove={() => setCurrentCommand(lastUsed)}
@@ -951,9 +944,9 @@ function CommandPaletteInner({
                 <div className="command-category-title">{category}</div>
                 {commandsByCategory[category].map((command) => (
                   <CommandItem
-                    key={command.label}
+                    key={getCommandId(command)}
                     command={command}
-                    isSelected={command.label === currentCommand?.label}
+                    isSelected={isSameCommand(command, currentCommand)}
                     onClick={(event) => executeCommand(command, event)}
                     onMouseMove={() => setCurrentCommand(command)}
                     showShortcut={app.editorInterface.formFactor !== "phone"}

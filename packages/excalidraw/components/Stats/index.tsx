@@ -16,7 +16,10 @@ import type { NonDeletedExcalidrawElement } from "@excalidraw/element/types";
 
 import { t } from "../../i18n";
 import { isGridModeEnabled } from "../../snapping";
-import { useExcalidrawAppState, useExcalidrawSetAppState } from "../App";
+import {
+  useExcalidrawAppState,
+  useExcalidrawSetAppState,
+} from "../App.context";
 import { Island } from "../Island";
 import { CloseIcon } from "../icons";
 
@@ -183,7 +186,11 @@ export const StatsInner = memo(
     }, [selectedElements]);
 
     return (
-      <div className="exc-stats">
+      <div
+        className="exc-stats"
+        data-viewport-ui="side"
+        data-viewport-ui-name="stats"
+      >
         <Island padding={3}>
           <div className="title">
             <h2>{t("stats.title")}</h2>

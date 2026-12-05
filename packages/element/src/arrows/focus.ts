@@ -1,7 +1,7 @@
 import { pointDistance, pointFrom, type GlobalPoint } from "@excalidraw/math";
 import { invariant } from "@excalidraw/common";
 
-import type { AppState, NullableGridSize } from "@excalidraw/excalidraw/types";
+import type { NullableGridSize } from "@excalidraw/common";
 
 import {
   bindBindingElement,
@@ -10,7 +10,6 @@ import {
   getBindingGap,
   getGlobalFixedPointForBindableElement,
   isBindingEnabled,
-  maxBindingDistance_simple,
   unbindBindingElement,
   updateBoundPoint,
 } from "../binding";
@@ -20,18 +19,21 @@ import {
   isElbowArrow,
 } from "../typeChecks";
 import { LinearElementEditor } from "../linearElementEditor";
-import { getHoveredElementForFocusPoint, hitElementItself } from "../collision";
-import { moveArrowAboveBindable } from "../zindex";
+import { getHoveredElementForBinding, hitElementItself } from "../collision";
+import { moveArrowAboveBindable } from "../arrowStacking";
 
 import type {
   ElementsMap,
   ExcalidrawArrowElement,
   ExcalidrawBindableElement,
+  NonDeleted,
+  FixedPointBinding,
   NonDeletedSceneElementsMap,
   PointsPositionUpdates,
 } from "../types";
 
 import type { Scene } from "../Scene";
+import type { ElementsState } from "../types";
 
 export const isFocusPointVisible = (
   focusPoint: GlobalPoint,
@@ -39,8 +41,8 @@ export const isFocusPointVisible = (
   bindableElement: ExcalidrawBindableElement,
   elementsMap: ElementsMap,
   appState: {
-    isBindingEnabled: AppState["isBindingEnabled"];
-    zoom: AppState["zoom"];
+    isBindingEnabled: ElementsState["isBindingEnabled"];
+    zoom: ElementsState["zoom"];
   },
   startOrEnd: "start" | "end",
   ignoreOverlap = false,
@@ -92,7 +94,7 @@ export const isFocusPointVisible = (
       element: bindableElement,
       elementsMap,
       point: focusPoint,
-      threshold: getBindingGap(bindableElement, arrow),
+      threshold: getBindingGap(bindableElement),
       overrideShouldTestInside: true,
     })
   );
@@ -100,20 +102,27 @@ export const isFocusPointVisible = (
 
 // Updates the arrow endpoints in "orbit" configuration
 const focusPointUpdate = (
-  arrow: ExcalidrawArrowElement,
+  arrow: NonDeleted<ExcalidrawArrowElement>,
   bindableElement: ExcalidrawBindableElement | null,
   isStartBinding: boolean,
   elementsMap: NonDeletedSceneElementsMap,
   scene: Scene,
-  appState: AppState,
+  appState: Pick<ElementsState, "selectedLinearElement" | "isBindingEnabled">,
   switchToInsideBinding: boolean,
 ) => {
   const pointUpdates = new Map();
 
+  const originalAdjacentBinding =
+    appState.selectedLinearElement?.initialState
+      .arrowOtherEndpointInitialBinding;
   const bindingField = isStartBinding ? "startBinding" : "endBinding";
   const adjacentBindingField = isStartBinding ? "endBinding" : "startBinding";
   let currentBinding = arrow[bindingField];
-  let adjacentBinding = arrow[adjacentBindingField];
+  let adjacentBinding =
+    originalAdjacentBinding?.mode === "orbit" &&
+    arrow[adjacentBindingField]?.mode === "inside"
+      ? originalAdjacentBinding
+      : arrow[adjacentBindingField];
 
   // Update the dragged focus point related end
   if (currentBinding && bindableElement) {
@@ -163,7 +172,7 @@ const focusPointUpdate = (
       // Same shape bound on both ends
       const boundToSameElementAfterUpdate =
         bindableElement && adjacentBinding.elementId === bindableElement.id;
-      if (switchToInsideBinding || boundToSameElementAfterUpdate) {
+      if (boundToSameElementAfterUpdate) {
         adjacentBinding = {
           ...adjacentBinding,
           mode: "inside",
@@ -205,14 +214,17 @@ export const handleFocusPointDrag = (
   elementsMap: NonDeletedSceneElementsMap,
   pointerCoords: { x: number; y: number },
   scene: Scene,
-  appState: AppState,
+  appState: Pick<
+    ElementsState,
+    "selectedLinearElement" | "isBindingEnabled" | "zoom"
+  >,
   gridSize: NullableGridSize,
   switchToInsideBinding: boolean,
 ) => {
   const arrow = LinearElementEditor.getElement(
     linearElementEditor.elementId,
     elementsMap,
-  ) as any;
+  );
 
   // Sanity checks
   if (
@@ -234,12 +246,11 @@ export const handleFocusPointDrag = (
     pointerCoords.y - offsetY,
   );
   const bindingField = isStartBinding ? "startBinding" : "endBinding";
-  const hit = getHoveredElementForFocusPoint(
+  const hit = getHoveredElementForBinding(
     point,
-    arrow,
     scene.getNonDeletedElements(),
     elementsMap,
-    maxBindingDistance_simple(appState.zoom),
+    appState.zoom,
   );
 
   // Hovering a bindable element
@@ -270,6 +281,7 @@ export const handleFocusPointDrag = (
         newMode || "orbit",
         linearElementEditor.draggedFocusPointBinding,
         scene,
+        appState.zoom,
         point,
       );
     }
@@ -335,10 +347,11 @@ export const handleFocusPointPointerDown = (
   arrow: ExcalidrawArrowElement,
   pointerDownState: { origin: { x: number; y: number } },
   elementsMap: NonDeletedSceneElementsMap,
-  appState: AppState,
+  appState: Pick<ElementsState, "isBindingEnabled" | "zoom">,
 ): {
   hitFocusPoint: "start" | "end" | null;
   pointerOffset: { x: number; y: number };
+  arrowOtherEndpointInitialBinding: FixedPointBinding | null;
 } => {
   const pointerPos = pointFrom(
     pointerDownState.origin.x,
@@ -376,6 +389,7 @@ export const handleFocusPointPointerDown = (
             x: pointerPos[0] - focusPoint[0],
             y: pointerPos[1] - focusPoint[1],
           },
+          arrowOtherEndpointInitialBinding: arrow.endBinding,
         };
       }
     }
@@ -411,6 +425,7 @@ export const handleFocusPointPointerDown = (
             x: pointerPos[0] - focusPoint[0],
             y: pointerPos[1] - focusPoint[1],
           },
+          arrowOtherEndpointInitialBinding: arrow.startBinding,
         };
       }
     }
@@ -419,6 +434,7 @@ export const handleFocusPointPointerDown = (
   return {
     hitFocusPoint: null,
     pointerOffset: { x: 0, y: 0 },
+    arrowOtherEndpointInitialBinding: null,
   };
 };
 
@@ -483,6 +499,10 @@ export const handleFocusPointPointerUp = (
       ],
     });
   }
+
+  return {
+    arrowOtherEndpointInitialBinding: null,
+  };
 };
 
 export const handleFocusPointHover = (
@@ -490,7 +510,7 @@ export const handleFocusPointHover = (
   scenePointerX: number,
   scenePointerY: number,
   scene: Scene,
-  appState: AppState,
+  appState: Pick<ElementsState, "isBindingEnabled" | "zoom">,
 ): "start" | "end" | null => {
   const elementsMap = scene.getNonDeletedElementsMap();
   const pointerPos = pointFrom(scenePointerX, scenePointerY);

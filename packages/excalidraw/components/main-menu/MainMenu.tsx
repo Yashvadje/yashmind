@@ -7,10 +7,11 @@ import { useUIAppState } from "../../context/ui-appState";
 import { t } from "../../i18n";
 import {
   useApp,
+  useAppProps,
   useEditorInterface,
   useExcalidrawContainer,
   useExcalidrawSetAppState,
-} from "../App";
+} from "../App.context";
 import { UserList } from "../UserList";
 import DropdownMenu from "../dropdownMenu/DropdownMenu";
 import DropdownMenuSub from "../dropdownMenu/DropdownMenuSub";
@@ -52,6 +53,7 @@ const MainMenu = Object.assign(
       const { MainMenuTunnel } = useTunnels();
       const editorInterface = useEditorInterface();
       const appState = useUIAppState();
+      const appProps = useAppProps();
       const setAppState = useExcalidrawSetAppState();
       const { container } = useExcalidrawContainer();
       const [keepOpen, setKeepOpen] = useState(readMenuPreference);
@@ -124,7 +126,8 @@ const MainMenu = Object.assign(
                     <UserList
                       mobile={true}
                       collaborators={appState.collaborators}
-                      userToFollow={appState.userToFollow?.socketId || null}
+                      userToFollow={appProps.userToFollow?.socketId || null}
+                      currentUserControls={appProps.currentUserControls}
                     />
                   </fieldset>
                 )}

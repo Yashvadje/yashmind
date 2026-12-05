@@ -10,7 +10,7 @@ import {
 
 import React from "react";
 
-import { useApp } from "./App";
+import { useApp } from "./App.context";
 
 import "./MindmapToolbar.scss";
 

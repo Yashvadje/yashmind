@@ -4,7 +4,7 @@ import React from "react";
 import { getShortcutFromShortcutName } from "../actions/shortcuts";
 import { t } from "../i18n";
 
-import { useExcalidrawAppState, useExcalidrawElements } from "./App";
+import { useExcalidrawAppState, useExcalidrawElements } from "./App.context";
 
 import { Popover } from "./Popover";
 
@@ -60,8 +60,6 @@ export const ContextMenu = React.memo(
         top={top}
         left={left}
         fitInViewport={true}
-        offsetLeft={appState.offsetLeft}
-        offsetTop={appState.offsetTop}
         viewportWidth={appState.width}
         viewportHeight={appState.height}
         className="context-menu-popover"
