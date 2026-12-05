@@ -810,6 +810,9 @@ export type AppClassProperties = {
   /** static canvas */
   canvas: HTMLCanvasElement;
   focusContainer(): void;
+  createMindmap: App["createMindmap"];
+  addMindmapTopic: App["addMindmapTopic"];
+  editMindmapNode: App["editMindmapNode"];
   library: Library;
   imageCache: Map<
     FileId,

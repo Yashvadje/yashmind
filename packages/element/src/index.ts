@@ -70,6 +70,7 @@ export * from "./elbowArrow";
 export * from "./elementLink";
 export * from "./embeddable";
 export * from "./flowchart";
+export * from "./mindmap";
 export * from "./arrows/focus";
 export * from "./fractionalIndex";
 export * from "./frame";

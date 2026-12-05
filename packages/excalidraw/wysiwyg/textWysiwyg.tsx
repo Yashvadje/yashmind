@@ -75,6 +75,8 @@ import type { ParsedDataTranferList } from "../clipboard";
 import type App from "../components/App";
 import type { AppState } from "../types";
 
+import { isMindmapNode } from "@excalidraw/element";
+
 const getTransform = (
   width: number,
   height: number,
@@ -626,6 +628,13 @@ export const textWysiwyg = ({
     };
   }
 
+  const getEditedContainer = () => {
+    const text = app.scene.getElement(element.id);
+    return text && isTextElement(text)
+      ? getContainerElement(text, app.scene.getNonDeletedElementsMap())
+      : null;
+  };
+
   editable.onkeydown = (event) => {
     if (!event.shiftKey && actionZoomIn.keyTest(event)) {
       event.preventDefault();
@@ -643,6 +652,25 @@ export const textWysiwyg = ({
       app.actionManager.executeAction(actionDecreaseFontSize);
     } else if (actionIncreaseFontSize.keyTest(event)) {
       app.actionManager.executeAction(actionIncreaseFontSize);
+    } else if (
+      // mind map topics: Enter finishes, Tab finishes and adds a child
+      (event.key === KEYS.ENTER || event.key === KEYS.TAB) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event[KEYS.CTRL_OR_CMD] &&
+      !event.isComposing &&
+      event.keyCode !== 229 &&
+      isMindmapNode(getEditedContainer())
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      const containerId = getEditedContainer()!.id;
+      const addChild = event.key === KEYS.TAB;
+      submittedViaKeyboard = true;
+      handleSubmit();
+      if (addChild) {
+        app.addMindmapTopic(containerId, "child");
+      }
     } else if (event.key === KEYS.ESCAPE) {
       event.preventDefault();
       submittedViaKeyboard = true;

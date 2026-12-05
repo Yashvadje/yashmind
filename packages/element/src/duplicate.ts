@@ -391,6 +391,21 @@ export const duplicateElements = (
     duplicateElementsMap as NonDeletedSceneElementsMap,
   );
 
+  // point duplicated mind map topics and connectors at the duplicated tree
+  for (const duplicated of duplicatedElements) {
+    const mindmap = duplicated.customData?.mindmap;
+    const key = mindmap?.type === "edge" ? "childId" : "parentId";
+    const nextId = mindmap && origIdToDuplicateId.get(mindmap[key]);
+    if (nextId) {
+      Object.assign(duplicated, {
+        customData: {
+          ...duplicated.customData,
+          mindmap: { ...mindmap, [key]: nextId },
+        },
+      });
+    }
+  }
+
   bindElementsToFramesAfterDuplication(
     elementsWithDuplicates,
     origElements,

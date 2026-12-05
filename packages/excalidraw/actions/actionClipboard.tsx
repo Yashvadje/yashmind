@@ -1,6 +1,7 @@
 import { isTextElement } from "@excalidraw/element";
 import { getTextFromElements } from "@excalidraw/element";
 
+import { expandMindmapSelection } from "@excalidraw/element";
 import { CODES, KEYS, isFirefox } from "@excalidraw/common";
 
 import { CaptureUpdateAction } from "@excalidraw/element";
@@ -27,7 +28,10 @@ export const actionCopy = register<ClipboardEvent | null>({
   trackEvent: { category: "element" },
   perform: async (elements, appState, event, app) => {
     const elementsToCopy = app.scene.getSelectedElements({
-      selectedElementIds: appState.selectedElementIds,
+      selectedElementIds: expandMindmapSelection(
+        elements,
+        appState.selectedElementIds,
+      ),
       includeBoundTextElement: true,
       includeElementsInFrames: true,
     });

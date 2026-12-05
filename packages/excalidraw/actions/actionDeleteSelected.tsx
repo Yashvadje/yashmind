@@ -5,6 +5,11 @@ import {
 } from "@excalidraw/common";
 
 import { getNonDeletedElements } from "@excalidraw/element";
+import {
+  expandMindmapSelection,
+  getMindmapParent,
+  syncMindmaps,
+} from "@excalidraw/element";
 import { fixBindingsAfterDeletion } from "@excalidraw/element";
 import { LinearElementEditor } from "@excalidraw/element";
 import { newElementWith } from "@excalidraw/element";
@@ -272,8 +277,24 @@ export const actionDeleteSelected = register({
       };
     }
 
+    // deleting a mind map topic deletes its whole branch
+    const selectedElementIds = expandMindmapSelection(
+      elements,
+      appState.selectedElementIds,
+    );
+    const selectedTopics = elements.filter(
+      (el) => selectedElementIds[el.id] && el.customData?.mindmap,
+    );
+    const survivingParent = selectedTopics
+      .map((el) => getMindmapParent(elements, el))
+      .find((el) => el && !selectedElementIds[el.id]);
+
     let { elements: nextElements, appState: nextAppState } =
-      deleteSelectedElements(elements, appState, app);
+      deleteSelectedElements(
+        elements,
+        { ...appState, selectedElementIds },
+        app,
+      );
 
     fixBindingsAfterDeletion(
       nextElements,
@@ -281,6 +302,13 @@ export const actionDeleteSelected = register({
     );
 
     nextAppState = handleGroupEditingState(nextAppState, nextElements);
+    nextElements = syncMindmaps(nextElements);
+    if (survivingParent) {
+      nextAppState = {
+        ...nextAppState,
+        selectedElementIds: { [survivingParent.id]: true },
+      };
+    }
 
     return {
       elements: nextElements,

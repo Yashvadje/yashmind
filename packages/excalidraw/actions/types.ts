@@ -62,6 +62,7 @@ export type ActionName =
   | "arrowBinding"
   | "midpointSnapping"
   | "stats"
+  | "newMindmap"
   | "changeStrokeColor"
   | "changeBackgroundColor"
   | "changeFillStyle"

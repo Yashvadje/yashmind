@@ -16,6 +16,8 @@ import {
 
 import { syncMovedIndices } from "@excalidraw/element";
 
+import { expandMindmapSelection, syncMindmaps } from "@excalidraw/element";
+
 import { duplicateElements } from "@excalidraw/element";
 
 import { CaptureUpdateAction } from "@excalidraw/element";
@@ -64,10 +66,19 @@ export const actionDuplicateSelection = register({
       type: "in-place",
       elements,
       idsOfElementsToDuplicate: arrayToMap(
-        getSelectedElements(elements, appState, {
-          includeBoundTextElement: true,
-          includeElementsInFrames: true,
-        }),
+        getSelectedElements(
+          elements,
+          {
+            selectedElementIds: expandMindmapSelection(
+              elements,
+              appState.selectedElementIds,
+            ),
+          },
+          {
+            includeBoundTextElement: true,
+            includeElementsInFrames: true,
+          },
+        ),
       ),
       appState,
       randomizeSeed: true,
@@ -93,9 +104,11 @@ export const actionDuplicateSelection = register({
     }
 
     return {
-      elements: syncMovedIndices(
-        elementsWithDuplicates,
-        arrayToMap(duplicatedElements),
+      elements: syncMindmaps(
+        syncMovedIndices(
+          elementsWithDuplicates,
+          arrayToMap(duplicatedElements),
+        ),
       ),
       appState: {
         ...appState,

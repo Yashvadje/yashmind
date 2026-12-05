@@ -14,6 +14,7 @@ import {
   actionToggleMidpointSnapping,
   actionToggleObjectsSnapMode,
   actionToggleSearchMenu,
+  actionNewMindmap,
   actionToggleStats,
   actionToggleTheme,
   actionToggleZenMode,
@@ -185,6 +186,23 @@ export const SearchMenu = (opts?: { className?: string }) => {
   );
 };
 SearchMenu.displayName = "SearchMenu";
+
+export const NewMindmap = () => {
+  const { t } = useI18n();
+  const actionManager = useExcalidrawActionManager();
+
+  return (
+    <DropdownMenuItem
+      data-testid="new-mindmap-button"
+      onSelect={() => actionManager.executeAction(actionNewMindmap)}
+      shortcut="Alt+M"
+      aria-label={t("labels.newMindmap")}
+    >
+      {t("labels.newMindmap")}
+    </DropdownMenuItem>
+  );
+};
+NewMindmap.displayName = "NewMindmap";
 
 export const Help = () => {
   const { t } = useI18n();

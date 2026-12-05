@@ -262,6 +262,17 @@ import {
   isEligibleFrameChildType,
   getBindingStrategyForDraggingBindingElementEndpoints,
   parseElementLinkFromURL,
+  dropMindmapNode,
+  expandMindmapSelection,
+  getMindmapChildren,
+  getMindmapNodeData,
+  getMindmapParent,
+  getMindmapRoot,
+  getNewChildData,
+  getNewSiblingData,
+  isMindmapNode,
+  newMindmapTopic,
+  syncMindmaps,
 } from "@excalidraw/element";
 
 import type { GlobalPoint, LocalPoint, Radians } from "@excalidraw/math";
@@ -447,6 +458,7 @@ import { ContextMenu, CONTEXT_MENU_SEPARATOR } from "./ContextMenu";
 import { activeEyeDropperAtom } from "./EyeDropper";
 import FollowMode from "./FollowMode/FollowMode";
 import LayerUI from "./LayerUI";
+import { MindmapToolbar } from "./MindmapToolbar";
 import { ElementCanvasButton } from "./MagicButton";
 import { SVGLayer } from "./SVGLayer";
 import { searchItemInFocusAtom } from "./SearchMenu";
@@ -2181,6 +2193,7 @@ class App extends React.Component<AppProps, AppState> {
                         <ExcalidrawActionManagerContext.Provider
                           value={this.actionManager}
                         >
+                          <MindmapToolbar appState={this.state} />
                           <LayerUI
                             canvas={this.canvas}
                             appState={this.state}
@@ -4005,6 +4018,8 @@ class App extends React.Component<AppProps, AppState> {
       }
     });
 
+    this.syncMindmaps();
+
     // paste event may not fire FontFace loadingdone event in Safari, hence loading font faces manually
     if (isSafari) {
       Fonts.loadElementsFonts(duplicatedElements).then((fontFaces) => {
@@ -4662,6 +4677,232 @@ class App extends React.Component<AppProps, AppState> {
         };
   };
 
+  // Mind maps
+  // ---------------------------------------------------------------------------
+
+  public syncMindmaps = (options?: { layout?: boolean }) => {
+    const elements = this.scene.getElementsIncludingDeleted();
+    const nextElements = syncMindmaps(elements, options);
+    if (nextElements === elements) {
+      return;
+    }
+    const prevVersions = new Map(elements.map((el) => [el.id, el.version]));
+    this.scene.replaceAllElements(nextElements);
+    // keep arrows the user attached to topics in place
+    for (const element of this.scene.getNonDeletedElements()) {
+      if (
+        isMindmapNode(element) &&
+        prevVersions.get(element.id) !== element.version &&
+        element.boundElements?.some((el) => el.type === "arrow")
+      ) {
+        updateBoundElements(element, this.scene);
+      }
+    }
+  };
+
+  private selectMindmapNode = (id: string) => {
+    flushSync(() => {
+      this.setState((prevState) => ({
+        selectedElementIds: makeNextSelectedElementIds(
+          { [id]: true },
+          prevState,
+        ),
+        selectedGroupIds: {},
+        editingGroupId: null,
+      }));
+    });
+    const node = this.scene.getNonDeletedElement(id);
+    if (
+      node &&
+      !isElementCompletelyInViewport(
+        [node],
+        this.canvas.width / window.devicePixelRatio,
+        this.canvas.height / window.devicePixelRatio,
+        {
+          offsetLeft: this.state.offsetLeft,
+          offsetTop: this.state.offsetTop,
+          scrollX: this.state.scrollX,
+          scrollY: this.state.scrollY,
+          zoom: this.state.zoom,
+        },
+        this.scene.getNonDeletedElementsMap(),
+        this.getEditorUIOffsets(),
+      )
+    ) {
+      this.scrollToContent(node, { animate: false });
+    }
+  };
+
+  public editMindmapNode = (id: string) => {
+    const node = this.scene.getNonDeletedElement(id);
+    if (!node || !isValidTextContainer(node)) {
+      return;
+    }
+    this.selectMindmapNode(id);
+    this.startTextEditing({
+      sceneX: node.x + node.width / 2,
+      sceneY: node.y + node.height / 2,
+      container: node as ExcalidrawTextContainer,
+    });
+  };
+
+  private getMindmapTopicOptions = () => ({
+    fontFamily: this.state.currentItemFontFamily,
+    roughness: this.state.currentItemRoughness,
+  });
+
+  public addMindmapTopic = (id: string, kind: "child" | "sibling") => {
+    const elements = this.scene.getNonDeletedElements();
+    const current = this.scene.getNonDeletedElement(id);
+    if (!current || !isMindmapNode(current)) {
+      return;
+    }
+    // the central topic has no siblings
+    const data =
+      kind === "sibling" && getMindmapParent(elements, current)
+        ? getNewSiblingData(elements, current)
+        : getNewChildData(elements, current);
+    const { node, text } = newMindmapTopic(
+      current.x,
+      current.y,
+      data,
+      this.getMindmapTopicOptions(),
+    );
+    this.insertNewElements([node, text]);
+    this.syncMindmaps();
+    this.store.scheduleCapture();
+    this.editMindmapNode(node.id);
+  };
+
+  public createMindmap = () => {
+    if (this.state.viewModeEnabled) {
+      return;
+    }
+    const data = {
+      type: "node",
+      parentId: null,
+      order: 0,
+      side: "right",
+      color: -1,
+    } as const;
+    const selected = this.scene.getSelectedElements(this.state);
+
+    // turn a selected shape into the central topic
+    if (
+      selected.length === 1 &&
+      isFlowchartNodeElement(selected[0]) &&
+      !isMindmapNode(selected[0])
+    ) {
+      this.scene.mutateElement(selected[0], {
+        customData: { ...selected[0].customData, mindmap: data },
+      });
+      this.syncMindmaps();
+      this.store.scheduleCapture();
+      return;
+    }
+
+    const center = viewportCoordsToSceneCoords(
+      {
+        clientX: this.state.width / 2 + this.state.offsetLeft,
+        clientY: this.state.height / 2 + this.state.offsetTop,
+      },
+      this.state,
+    );
+    const { node, text } = newMindmapTopic(
+      center.x - 55,
+      center.y - 30,
+      data,
+      this.getMindmapTopicOptions(),
+    );
+    this.setActiveTool({ type: this.state.preferredSelectionTool.type });
+    this.insertNewElements([node, text]);
+    this.syncMindmaps();
+    this.store.scheduleCapture();
+    // wait for the menu (if that's where we came from) to give up focus
+    setTimeout(() => this.editMindmapNode(node.id), 50);
+  };
+
+  private navigateMindmap = (node: ExcalidrawElement, key: string) => {
+    const elements = this.scene.getNonDeletedElements();
+    const data = getMindmapNodeData(node)!;
+    const root = getMindmapRoot(elements, node);
+    let next: ExcalidrawElement | null | undefined = null;
+
+    if (key === KEYS.ARROW_LEFT || key === KEYS.ARROW_RIGHT) {
+      const direction = key === KEYS.ARROW_LEFT ? "left" : "right";
+      const children = getMindmapChildren(elements, node.id);
+      if (node.id === root.id) {
+        next = children.find(
+          (el) => getMindmapNodeData(el)!.side === direction,
+        );
+      } else if (data.side === direction) {
+        next = children[0];
+      } else {
+        next = getMindmapParent(elements, node);
+      }
+    } else if (node.id !== root.id) {
+      const depth = (element: ExcalidrawElement) => {
+        let count = 0;
+        let parent = getMindmapParent(elements, element);
+        while (parent && count < 100) {
+          count++;
+          parent = getMindmapParent(elements, parent);
+        }
+        return count;
+      };
+      const column = elements
+        .filter(
+          (el) =>
+            isMindmapNode(el) &&
+            getMindmapNodeData(el)!.side === data.side &&
+            getMindmapRoot(elements, el).id === root.id &&
+            depth(el) === depth(node),
+        )
+        .sort((a, b) => a.y - b.y);
+      const index = column.findIndex((el) => el.id === node.id);
+      next = column[index + (key === KEYS.ARROW_UP ? -1 : 1)];
+    }
+
+    if (next) {
+      this.selectMindmapNode(next.id);
+    }
+  };
+
+  /** @returns true when the key was consumed by a selected mind map topic */
+  private handleMindmapKey = (event: React.KeyboardEvent | KeyboardEvent) => {
+    if (
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.shiftKey ||
+      this.state.viewModeEnabled ||
+      this.state.editingTextElement ||
+      this.state.openDialog ||
+      this.state.activeTool.type !== this.state.preferredSelectionTool.type
+    ) {
+      return false;
+    }
+    const selected = this.scene.getSelectedElements(this.state);
+    if (selected.length !== 1 || !isMindmapNode(selected[0])) {
+      return false;
+    }
+    const node = selected[0];
+
+    if (event.key === KEYS.TAB) {
+      this.addMindmapTopic(node.id, "child");
+    } else if (event.key === KEYS.ENTER) {
+      this.addMindmapTopic(node.id, "sibling");
+    } else if (event.key === "F2") {
+      this.editMindmapNode(node.id);
+    } else if (isArrowKey(event.key)) {
+      this.navigateMindmap(node, event.key);
+    } else {
+      return false;
+    }
+    event.preventDefault();
+    return true;
+  };
+
   // Input handling
   private onKeyDown = withBatchedUpdates(
     (event: React.KeyboardEvent | KeyboardEvent) => {
@@ -4696,6 +4937,10 @@ class App extends React.Component<AppProps, AppState> {
           this.state.croppingElementId
         ) {
           this.finishImageCropping();
+          return;
+        }
+
+        if (this.handleMindmapKey(event)) {
           return;
         }
 
@@ -5116,6 +5361,7 @@ class App extends React.Component<AppProps, AppState> {
         });
 
         this.scene.triggerUpdate();
+        this.syncMindmaps({ layout: false });
 
         event.preventDefault();
       } else if (event.key === KEYS.ENTER) {
@@ -5657,6 +5903,16 @@ class App extends React.Component<AppProps, AppState> {
           return _element;
         }),
       ]);
+      if (
+        isMindmapNode(
+          getContainerElement(
+            element,
+            this.scene.getElementsMapIncludingDeleted(),
+          ),
+        )
+      ) {
+        this.syncMindmaps();
+      }
     };
 
     textWysiwyg({
@@ -10083,14 +10339,25 @@ class App extends React.Component<AppProps, AppState> {
           // when we're editing the name of a frame, we want the user to be
           // able to select and interact with the text input
           if (!this.state.editingFrame) {
+            const branchIds = expandMindmapSelection(
+              this.scene.getNonDeletedElements(),
+              this.state.selectedElementIds,
+            );
             dragSelectedElements(
               pointerDownState,
-              selectedElements,
+              branchIds === this.state.selectedElementIds
+                ? selectedElements
+                : this.scene
+                    .getNonDeletedElements()
+                    .filter(
+                      (el) => branchIds[el.id] || selectedElements.includes(el),
+                    ),
               dragOffset,
               this.scene,
               snapOffset,
               event[KEYS.CTRL_OR_CMD] ? null : this.getEffectiveGridSize(),
             );
+            this.syncMindmaps({ layout: false });
           }
 
           this.setState({
@@ -10557,6 +10824,23 @@ class App extends React.Component<AppProps, AppState> {
         snapLines: updateStable(prevState.snapLines, []),
         originSnapOffset: null,
       }));
+
+      if (pointerDownState.drag.hasOccurred || isResizing) {
+        const hitId = pointerDownState.hit.element?.id;
+        if (
+          pointerDownState.drag.hasOccurred &&
+          hitId &&
+          this.state.selectedElementIds[hitId] &&
+          Object.keys(this.state.selectedElementIds).length === 1
+        ) {
+          const elements = this.scene.getElementsIncludingDeleted();
+          const nextElements = dropMindmapNode(elements, hitId);
+          if (nextElements !== elements) {
+            this.scene.replaceAllElements(nextElements);
+          }
+        }
+        this.syncMindmaps();
+      }
 
       // just in case, tool changes mid drag, always clean up
       this.lassoTrail.endPath();
