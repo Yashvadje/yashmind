@@ -61,3 +61,25 @@
   .mindmap-toolbar {
   left: min(calc(50% + 11rem), calc(100% - 14rem));
 }
+
+/* with a style panel on screen, centre in the space beside it, wrapping if
+   that space is narrow */
+.excalidraw:not(.excalidraw--mobile):has(.selected-shape-actions)
+  .mindmap-toolbar {
+  left: 15.5rem;
+  right: 0.5rem;
+  width: fit-content;
+  max-width: calc(100% - 16rem);
+  margin-inline: auto;
+  transform: none;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.excalidraw:not(.excalidraw--mobile):has(.dropdown-menu.main-menu):has(
+    .selected-shape-actions
+  )
+  .mindmap-toolbar {
+  left: 32.5rem;
+  max-width: calc(100% - 33rem);
+}

@@ -1,5 +1,6 @@
 {
   "labels": {
+    "autoHideStylePanel": "Auto-hide style panel",
     "newMindmap": "New mind map",
     "paste": "Paste",
     "pasteAsPlaintext": "Paste as plaintext",

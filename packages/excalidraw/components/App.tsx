@@ -3104,6 +3104,17 @@ class App extends React.Component<AppProps, AppState> {
     }
   };
 
+  setStylesPanelPinned = (isStylesPanelPinned: boolean) => {
+    if (!!this.editorInterface.isStylesPanelPinned === isStylesPanelPinned) {
+      return;
+    }
+    this.editorInterface = updateObject(this.editorInterface, {
+      isStylesPanelPinned,
+    });
+    this.reconcileStylesPanelMode(this.editorInterface);
+    this.setState({});
+  };
+
   /** TO BE USED LATER */
   private setDesktopUIMode = (mode: EditorInterface["desktopUIMode"]) => {
     const nextMode = setDesktopUIMode(mode);

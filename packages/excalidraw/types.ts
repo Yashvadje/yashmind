@@ -810,6 +810,7 @@ export type AppClassProperties = {
   /** static canvas */
   canvas: HTMLCanvasElement;
   focusContainer(): void;
+  setStylesPanelPinned: App["setStylesPanelPinned"];
   createMindmap: App["createMindmap"];
   addMindmapTopic: App["addMindmapTopic"];
   editMindmapNode: App["editMindmapNode"];

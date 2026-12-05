@@ -6,6 +6,7 @@ import { useTunnels } from "../../context/tunnels";
 import { useUIAppState } from "../../context/ui-appState";
 import { t } from "../../i18n";
 import {
+  useApp,
   useEditorInterface,
   useExcalidrawContainer,
   useExcalidrawSetAppState,
@@ -17,6 +18,7 @@ import { withInternalFallback } from "../hoc/withInternalFallback";
 import { HamburgerMenuIcon } from "../icons";
 
 import * as DefaultItems from "./DefaultItems";
+import { readStylePanelPinned } from "./stylePanelPreference";
 
 const STORAGE_KEY = "yashmind-main-menu";
 
@@ -35,6 +37,7 @@ const MainMenu = Object.assign(
       children,
       onSelect,
       stayOpen = false,
+      pinStylePanel = false,
     }: {
       children?: React.ReactNode;
       /**
@@ -43,6 +46,8 @@ const MainMenu = Object.assign(
       onSelect?: (event: Event) => void;
       /** keep the menu on screen until its button is clicked again */
       stayOpen?: boolean;
+      /** keep the style panel on screen unless auto-hide was chosen */
+      pinStylePanel?: boolean;
     }) => {
       const { MainMenuTunnel } = useTunnels();
       const editorInterface = useEditorInterface();
@@ -50,6 +55,12 @@ const MainMenu = Object.assign(
       const setAppState = useExcalidrawSetAppState();
       const { container } = useExcalidrawContainer();
       const [keepOpen, setKeepOpen] = useState(readMenuPreference);
+      const app = useApp();
+      useEffect(() => {
+        if (pinStylePanel) {
+          app.setStylesPanelPinned(readStylePanelPinned());
+        }
+      }, [app]);
       // on phones the menu fills the screen, so it keeps opening on demand
       const pinned = stayOpen && editorInterface.formFactor !== "phone";
       const open = pinned ? keepOpen : appState.openMenu === "canvas";

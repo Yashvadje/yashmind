@@ -173,6 +173,11 @@ export const SelectedShapeActions = ({
   const showLinkIcon =
     targetElements.length === 1 || isSingleElementBoundContainer;
 
+  // a pinned panel with nothing selected offers every style, as defaults for
+  // whatever gets drawn next
+  const showAll =
+    !!editorInterface.isStylesPanelPinned && !targetElements.length;
+
   const showLineEditorAction =
     !appState.selectedLinearElement?.isEditing &&
     targetElements.length === 1 &&
@@ -190,15 +195,16 @@ export const SelectedShapeActions = ({
   return (
     <div className="selected-shape-actions">
       <div>
-        {canChangeStrokeColor(appState, targetElements) &&
+        {(showAll || canChangeStrokeColor(appState, targetElements)) &&
           renderAction("changeStrokeColor")}
       </div>
-      {canChangeBackgroundColor(appState, targetElements) && (
+      {(showAll || canChangeBackgroundColor(appState, targetElements)) && (
         <div>{renderAction("changeBackgroundColor")}</div>
       )}
-      {showFillIcons && renderAction("changeFillStyle")}
+      {(showAll || showFillIcons) && renderAction("changeFillStyle")}
 
-      {(hasStrokeWidth(appState.activeTool.type) ||
+      {(showAll ||
+        hasStrokeWidth(appState.activeTool.type) ||
         targetElements.some((element) => hasStrokeWidth(element.type))) &&
         renderAction("changeStrokeWidth")}
 
@@ -206,7 +212,8 @@ export const SelectedShapeActions = ({
         targetElements.some((element) => hasFreedrawMode(element.type))) &&
         renderAction("changeFreedrawMode")}
 
-      {(hasStrokeStyle(appState.activeTool.type) ||
+      {(showAll ||
+        hasStrokeStyle(appState.activeTool.type) ||
         targetElements.some((element) => hasStrokeStyle(element.type))) && (
         <>
           {renderAction("changeStrokeStyle")}
@@ -214,22 +221,26 @@ export const SelectedShapeActions = ({
         </>
       )}
 
-      {(canChangeRoundness(appState.activeTool.type) ||
+      {(showAll ||
+        canChangeRoundness(appState.activeTool.type) ||
         targetElements.some((element) => canChangeRoundness(element.type))) && (
         <>{renderAction("changeRoundness")}</>
       )}
 
-      {(toolIsArrow(appState.activeTool.type) ||
+      {(showAll ||
+        toolIsArrow(appState.activeTool.type) ||
         targetElements.some((element) => toolIsArrow(element.type))) && (
         <>{renderAction("changeArrowType")}</>
       )}
 
-      {(appState.activeTool.type === "text" ||
+      {(showAll ||
+        appState.activeTool.type === "text" ||
         targetElements.some(isTextElement)) && (
         <>
           <fieldset>{renderAction("changeFontFamily")}</fieldset>
           {renderAction("changeFontSize")}
-          {(appState.activeTool.type === "text" ||
+          {(showAll ||
+            appState.activeTool.type === "text" ||
             suppportsHorizontalAlign(targetElements, elementsMap)) &&
             renderAction("changeTextAlign")}
         </>
@@ -237,22 +248,25 @@ export const SelectedShapeActions = ({
 
       {shouldAllowVerticalAlign(targetElements, elementsMap) &&
         renderAction("changeVerticalAlign")}
-      {(canHaveArrowheads(appState.activeTool.type) ||
+      {(showAll ||
+        canHaveArrowheads(appState.activeTool.type) ||
         targetElements.some((element) => canHaveArrowheads(element.type))) && (
         <>{renderAction("changeArrowhead")}</>
       )}
 
       {renderAction("changeOpacity")}
 
-      <fieldset>
-        <legend>{t("labels.layers")}</legend>
-        <div className="buttonList">
-          {renderAction("sendToBack")}
-          {renderAction("sendBackward")}
-          {renderAction("bringForward")}
-          {renderAction("bringToFront")}
-        </div>
-      </fieldset>
+      {!showAll && (
+        <fieldset>
+          <legend>{t("labels.layers")}</legend>
+          <div className="buttonList">
+            {renderAction("sendToBack")}
+            {renderAction("sendBackward")}
+            {renderAction("bringForward")}
+            {renderAction("bringToFront")}
+          </div>
+        </fieldset>
+      )}
 
       {showAlignActions && !isSingleElementBoundContainer && (
         <fieldset>

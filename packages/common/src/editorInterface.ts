@@ -3,6 +3,8 @@ export type StylesPanelMode = "compact" | "full" | "mobile";
 export type EditorInterface = Readonly<{
   formFactor: "phone" | "tablet" | "desktop";
   desktopUIMode: "compact" | "full";
+  /** keep the style panel on screen instead of showing it on demand */
+  isStylesPanelPinned?: boolean;
   userAgent: Readonly<{
     isMobileDevice: boolean;
     platform: "ios" | "android" | "other" | "unknown";
@@ -157,7 +159,8 @@ export const deriveStylesPanelMode = (
   }
 
   if (editorInterface.formFactor === "tablet") {
-    return "compact";
+    // an always-visible style panel shows every control directly
+    return editorInterface.isStylesPanelPinned ? "full" : "compact";
   }
 
   return editorInterface.desktopUIMode;

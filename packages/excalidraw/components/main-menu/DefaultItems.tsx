@@ -33,6 +33,7 @@ import {
   useExcalidrawElements,
   useAppProps,
   useApp,
+  useEditorInterface,
 } from "../App";
 import { openConfirmModal } from "../OverwriteConfirm/OverwriteConfirmState";
 import Trans from "../Trans";
@@ -62,6 +63,8 @@ import {
   TrashIcon,
   usersIcon,
 } from "../icons";
+
+import { saveStylePanelPinned } from "./stylePanelPreference";
 
 import "./DefaultItems.scss";
 
@@ -177,6 +180,34 @@ export const ExportPdf = () => {
   );
 };
 ExportPdf.displayName = "ExportPdf";
+
+export const StylePanelAutoHide = () => {
+  const app = useApp();
+  const editorInterface = useEditorInterface();
+  const pinned = !!editorInterface.isStylesPanelPinned;
+  const { t } = useI18n();
+
+  // phones have their own bottom bar instead of the side panel
+  if (editorInterface.formFactor === "phone") {
+    return null;
+  }
+
+  return (
+    <DropdownMenuItemCheckbox
+      checked={!pinned}
+      data-testid="style-panel-auto-hide"
+      onSelect={(event) => {
+        event.preventDefault();
+        saveStylePanelPinned(!pinned);
+        app.setStylesPanelPinned(!pinned);
+      }}
+      aria-label={t("labels.autoHideStylePanel")}
+    >
+      {t("labels.autoHideStylePanel")}
+    </DropdownMenuItemCheckbox>
+  );
+};
+StylePanelAutoHide.displayName = "StylePanelAutoHide";
 
 export const CommandPalette = (opts?: { className?: string }) => {
   const setAppState = useExcalidrawSetAppState();

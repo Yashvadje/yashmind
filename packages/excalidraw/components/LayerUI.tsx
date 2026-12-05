@@ -283,10 +283,11 @@ const LayerUI = ({
   };
 
   const renderFixedSideContainer = () => {
-    const shouldRenderSelectedShapeActions = showSelectedShapeActions(
-      appState,
-      elements,
-    );
+    const shouldRenderSelectedShapeActions =
+      editorInterface.isStylesPanelPinned
+        ? !appState.viewModeEnabled &&
+          appState.openDialog?.name !== "elementLinkSelector"
+        : showSelectedShapeActions(appState, elements);
 
     const shouldShowStats =
       appState.stats.open &&
