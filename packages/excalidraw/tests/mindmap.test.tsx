@@ -8,11 +8,15 @@ import {
 } from "@excalidraw/element";
 
 import { actionCopy, actionDuplicateSelection } from "../actions";
+import {
+  actionChangeStrokeColor,
+  actionChangeStrokeStyle,
+} from "../actions/actionProperties";
 import { createPasteEvent, serializeAsClipboardJSON } from "../clipboard";
 import { Excalidraw } from "../index";
 
 import { API } from "./helpers/api";
-import { Keyboard } from "./helpers/ui";
+import { Keyboard, Pointer } from "./helpers/ui";
 import { getTextEditor } from "./queries/dom";
 import {
   act,
@@ -139,5 +143,127 @@ describe("mind map", () => {
     API.setSelectedElements([rectangle]);
     Keyboard.keyPress(KEYS.TAB);
     expect(h.elements).toHaveLength(1);
+  });
+
+  const main = () => children(root().id)[0];
+  const sub = () => children(main().id)[0];
+  const edgeOf = (id: string) =>
+    connectors().find((el) => el.customData!.mindmap.childId === id)!;
+  const press = (key: string, modifiers: object = {}) =>
+    fireEvent.keyDown(document, { key, ...modifiers });
+
+  it("draws thin, clean borders and unlocked branch lines", () => {
+    topics().forEach((el) => {
+      expect(el.strokeWidth).toBe(1);
+      expect(el.roughness).toBe(0);
+    });
+    connectors().forEach((el) => {
+      expect(el.strokeWidth).toBe(1);
+      expect(el.locked).toBe(false);
+    });
+  });
+
+  it("restyles the whole branch from one of its lines", () => {
+    API.setSelectedElements([edgeOf(main().id)]);
+    act(() => {
+      h.app.actionManager.executeAction(
+        actionChangeStrokeStyle,
+        "api",
+        "dashed",
+      );
+    });
+    expect(edgeOf(main().id).strokeStyle).toBe("dashed");
+    expect(edgeOf(sub().id).strokeStyle).toBe("dashed");
+    expect(edgeOf(children(root().id)[1].id).strokeStyle).toBe("solid");
+  });
+
+  it("recolours subtopics and lines with their topic", () => {
+    API.setSelectedElements([main()]);
+    act(() => {
+      h.app.actionManager.executeAction(actionChangeStrokeColor, "api", {
+        currentItemStrokeColor: "#123456",
+      });
+    });
+    expect(sub().strokeColor).toBe("#123456");
+    expect(edgeOf(sub().id).strokeColor).toBe("#123456");
+    expect(children(root().id)[1].strokeColor).not.toBe("#123456");
+  });
+
+  it("starts renaming when you type on a selected topic", async () => {
+    API.setSelectedElements([main()]);
+    press("Z", { shiftKey: true });
+    const editor = await getTextEditor();
+    expect(editor.value).toBe("Z");
+  });
+
+  it("collapses without losing anything, and expands again", () => {
+    const hiddenId = sub().id;
+    API.setSelectedElements([main()]);
+    press(".", { ctrlKey: true });
+    const hidden = h.elements.find((el) => el.id === hiddenId)!;
+    expect(hidden.isDeleted).toBe(false);
+    expect(hidden.opacity).toBe(0);
+    expect(hidden.locked).toBe(true);
+    expect(edgeOf(hiddenId).opacity).toBe(0);
+    press(".", { ctrlKey: true });
+    expect(sub().opacity).toBe(100);
+    expect(sub().locked).toBe(false);
+    expect(edgeOf(hiddenId).opacity).toBe(100);
+  });
+
+  it("moves topics with Ctrl + arrows", () => {
+    const topicId = sub().id;
+    const parentOf = () =>
+      getMindmapNodeData(topics().find((el) => el.id === topicId))!.parentId;
+    API.setSelectedElements([sub()]);
+    press("ArrowLeft", { ctrlKey: true });
+    expect(parentOf()).toBe(root().id);
+    const mainId = main().id;
+    press("ArrowRight", { ctrlKey: true });
+    expect(parentOf()).toBe(mainId);
+  });
+
+  it("leaves zoom shortcuts like Shift+1 alone", () => {
+    API.setSelectedElements([main()]);
+    press("1", { shiftKey: true, code: "Digit1" });
+    expect(h.state.editingTextElement).toBe(null);
+  });
+
+  it("focus fades everything outside the branch, Escape ends it", () => {
+    API.setSelectedElements([main()]);
+    press(".", { altKey: true, code: "Period" });
+    expect(h.app.mindmapFocusId).toBe(main().id);
+    press("Escape");
+    expect(h.app.mindmapFocusId).toBe(null);
+  });
+
+  const center = (id: string) => {
+    const el = topics().find((el) => el.id === id)!;
+    const { scrollX, scrollY } = h.state;
+    return [el.x + el.width / 2 + scrollX, el.y + el.height / 2 + scrollY];
+  };
+
+  it("highlights the drop target while dragging, then moves the branch", () => {
+    const dragged = sub().id;
+    const target = children(root().id)[1].id;
+    API.setSelectedElements([]);
+    const mouse = new Pointer("mouse");
+    mouse.downAt(...(center(dragged) as [number, number]));
+    mouse.moveTo(...(center(target) as [number, number]));
+    expect(document.querySelector(".mindmap-drop-target")).not.toBe(null);
+    mouse.up();
+    expect(document.querySelector(".mindmap-drop-target")).toBe(null);
+    const moved = topics().find((el) => el.id === dragged)!;
+    expect(getMindmapNodeData(moved)!.parentId).toBe(target);
+  });
+
+  it("renames on a second tap with a finger", async () => {
+    API.setSelectedElements([]);
+    const finger = new Pointer("touch");
+    const [x, y] = center(main().id);
+    finger.clickAt(x, y);
+    expect(h.state.editingTextElement).toBe(null);
+    finger.clickAt(x, y);
+    await waitFor(() => expect(h.state.editingTextElement).not.toBe(null));
   });
 });

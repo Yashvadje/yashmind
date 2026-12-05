@@ -813,6 +813,9 @@ export type AppClassProperties = {
   createMindmap: App["createMindmap"];
   addMindmapTopic: App["addMindmapTopic"];
   editMindmapNode: App["editMindmapNode"];
+  toggleMindmapCollapse: App["toggleMindmapCollapse"];
+  focusMindmapBranch: App["focusMindmapBranch"];
+  mindmapFocusId: App["mindmapFocusId"];
   library: Library;
   imageCache: Map<
     FileId,

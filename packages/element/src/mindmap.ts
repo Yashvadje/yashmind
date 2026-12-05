@@ -2,8 +2,9 @@
  * Mind maps built from ordinary Excalidraw elements.
  *
  * A topic is a rectangle (with bound text) carrying `customData.mindmap`.
- * The tree (parent, order, side) lives on the topics; connectors are locked
- * lines that are entirely derived from the tree by `syncMindmaps()`.
+ * The tree (parent, order, side) lives on the topics. Branch lines are derived
+ * from it by `syncMindmaps()`: their colour is the child's border colour and
+ * their width / dash style is stored on the child, so they survive re-creation.
  */
 import {
   arrayToMap,
@@ -39,6 +40,12 @@ export type MindmapNodeData = {
   side: MindmapSide;
   /** index into MINDMAP_PALETTE; -1 for the central topic */
   color: number;
+  collapsed?: boolean;
+  /** how the line leading to this topic is drawn */
+  line?: {
+    width?: ExcalidrawElement["strokeWidth"];
+    style?: ExcalidrawElement["strokeStyle"];
+  };
 };
 
 export type MindmapEdgeData = {
@@ -184,9 +191,46 @@ export const expandMindmapSelection = <T extends Record<string, boolean>>(
 // creation
 // -----------------------------------------------------------------------------
 
+type TopicStyle = Pick<
+  ExcalidrawElement,
+  | "strokeColor"
+  | "backgroundColor"
+  | "fillStyle"
+  | "strokeWidth"
+  | "strokeStyle"
+  | "roughness"
+>;
+
 type TopicOptions = {
   fontFamily: FontFamilyValues;
-  roughness: number;
+  /** subtopics look like the topic they hang from */
+  parent?: ExcalidrawElement | null;
+};
+
+const getTopicStyle = (
+  data: MindmapNodeData,
+  parent: ExcalidrawElement | null | undefined,
+): TopicStyle => {
+  if (parent && getMindmapNodeData(parent)?.parentId) {
+    return {
+      strokeColor: parent.strokeColor,
+      backgroundColor: parent.backgroundColor,
+      fillStyle: parent.fillStyle,
+      strokeWidth: parent.strokeWidth,
+      strokeStyle: parent.strokeStyle,
+      roughness: parent.roughness,
+    };
+  }
+  const colors = getColors(data.color);
+  return {
+    strokeColor: colors.stroke,
+    backgroundColor: colors.fill,
+    fillStyle: "solid",
+    strokeWidth: 1,
+    strokeStyle: "solid",
+    // clean, thin borders (no doubled hand-drawn strokes)
+    roughness: 0,
+  };
 };
 
 const getColors = (color: number) =>
@@ -199,9 +243,8 @@ export const newMindmapTopic = (
   x: number,
   y: number,
   data: MindmapNodeData,
-  { fontFamily, roughness }: TopicOptions,
+  { fontFamily, parent }: TopicOptions,
 ) => {
-  const colors = getColors(data.color);
   const textId = randomId();
   const fontSize = getFontSize(data);
   const height = fontSize * 1.25 + PADDING_Y * 2;
@@ -212,11 +255,7 @@ export const newMindmapTopic = (
     y,
     width: MIN_WIDTH,
     height,
-    strokeColor: colors.stroke,
-    backgroundColor: colors.fill,
-    fillStyle: "solid",
-    strokeWidth: data.parentId ? 2 : 4,
-    roughness,
+    ...getTopicStyle(data, parent),
     roundness: { type: ROUNDNESS.ADAPTIVE_RADIUS },
     boundElements: [{ type: "text", id: textId }],
     customData: { mindmap: data },
@@ -258,6 +297,7 @@ export const getNewChildData = (
       order,
       side: parentData.side,
       color: parentData.color,
+      ...(parentData.line && { line: parentData.line }),
     };
   }
 
@@ -294,8 +334,165 @@ export const getNewSiblingData = (
 };
 
 // -----------------------------------------------------------------------------
-// drag & drop
+// collapsing
 // -----------------------------------------------------------------------------
+
+/** topics that sit somewhere below a collapsed topic */
+const getCollapsedAway = (
+  nodes: Elements,
+  index: Map<string, ExcalidrawElement[]>,
+) => {
+  const hidden = new Set<string>();
+  const visit = (id: string) => {
+    for (const child of index.get(id) ?? []) {
+      if (!hidden.has(child.id)) {
+        hidden.add(child.id);
+        visit(child.id);
+      }
+    }
+  };
+  for (const node of nodes) {
+    if (getMindmapNodeData(node)!.collapsed) {
+      visit(node.id);
+    }
+  }
+  return hidden;
+};
+
+export const isMindmapHidden = (element: ExcalidrawElement) =>
+  !!element.customData?.mindmapHidden;
+
+export const setMindmapCollapsed = (
+  elements: Elements,
+  nodeId: string,
+  collapsed: boolean,
+): ExcalidrawElement[] =>
+  elements.map((el) =>
+    el.id === nodeId &&
+    isMindmapNode(el) &&
+    !!getMindmapNodeData(el)!.collapsed !== collapsed
+      ? newElementWith(el, { customData: withNodeData(el, { collapsed }) })
+      : el,
+  );
+
+/**
+ * Hidden elements stay in the drawing (so nothing is lost on save), but are
+ * made invisible and untouchable.
+ */
+const withVisibility = (element: ExcalidrawElement, hidden: boolean) => {
+  if (hidden) {
+    if (isMindmapHidden(element)) {
+      return element.opacity === 0 && element.locked
+        ? element
+        : newElementWith(element, { opacity: 0, locked: true });
+    }
+    return newElementWith(element, {
+      opacity: 0,
+      locked: true,
+      customData: {
+        ...element.customData,
+        mindmapHidden: { opacity: element.opacity },
+      },
+    });
+  }
+  if (!isMindmapHidden(element)) {
+    return element;
+  }
+  const { mindmapHidden, ...customData } = element.customData!;
+  return newElementWith(element, {
+    opacity: mindmapHidden.opacity,
+    locked: false,
+    customData,
+  });
+};
+
+// -----------------------------------------------------------------------------
+// rearranging
+// -----------------------------------------------------------------------------
+
+/** hangs a branch elsewhere; it takes on the colours of its new parent */
+const moveBranch = (
+  elements: Elements,
+  nodeId: string,
+  newParentId: string,
+  order: number,
+  side: MindmapSide,
+): ExcalidrawElement[] => {
+  const nodes = getNodes(elements);
+  const node = nodes.find((el) => el.id === nodeId)!;
+  const newParent = nodes.find((el) => el.id === newParentId)!;
+  const parentData = getMindmapNodeData(newParent)!;
+  const changesParent = getMindmapNodeData(node)!.parentId !== newParentId;
+  const branch = new Set([
+    nodeId,
+    ...getMindmapDescendants(elements, nodeId).map((el) => el.id),
+  ]);
+
+  let style: TopicStyle | null = null;
+  let { color, line } = getMindmapNodeData(node)!;
+  if (changesParent) {
+    if (parentData.parentId) {
+      color = parentData.color;
+      line = parentData.line;
+      style = getTopicStyle(parentData, newParent);
+    } else if (getMindmapNodeData(node)!.parentId !== newParentId) {
+      // promoted to a main branch: gets its own colour
+      color = getNewChildData(elements, newParent).color;
+      line = undefined;
+      style = getTopicStyle({ ...parentData, color }, null);
+    }
+  }
+
+  return elements.map((el) => {
+    if (!branch.has(el.id) || !isMindmapNode(el)) {
+      return el.id === newParentId && parentData.collapsed
+        ? newElementWith(el, {
+            customData: withNodeData(el, { collapsed: false }),
+          })
+        : el;
+    }
+    return newElementWith(el, {
+      ...style,
+      customData: withNodeData(el, {
+        side,
+        color,
+        line,
+        ...(el.id === nodeId && { parentId: newParentId, order }),
+      }),
+    });
+  });
+};
+
+const getLastOrder = (siblings: Elements) =>
+  siblings.length
+    ? getMindmapNodeData(siblings[siblings.length - 1])!.order
+    : -1;
+
+/** the topic a dragged branch would be attached to if released now */
+export const getMindmapDropTarget = (elements: Elements, nodeId: string) => {
+  const nodes = getNodes(elements);
+  const node = nodes.find((el) => el.id === nodeId);
+  if (!node || !getMindmapNodeData(node)!.parentId) {
+    return null;
+  }
+  const branch = new Set([
+    node.id,
+    ...getMindmapDescendants(elements, node.id).map((el) => el.id),
+  ]);
+  const centerX = node.x + node.width / 2;
+  const centerY = node.y + node.height / 2;
+  return (
+    nodes.find(
+      (el) =>
+        !branch.has(el.id) &&
+        !isMindmapHidden(el) &&
+        centerX >= el.x &&
+        centerX <= el.x + el.width &&
+        centerY >= el.y &&
+        centerY <= el.y + el.height,
+    ) ?? null
+  );
+};
 
 /**
  * Called after a topic has been dragged: dropping it onto another topic moves
@@ -305,42 +502,24 @@ export const dropMindmapNode = (
   elements: Elements,
   nodeId: string,
 ): ExcalidrawElement[] => {
-  const nodes = getNodes(elements);
-  const node = nodes.find((el) => el.id === nodeId);
+  const node = getNodes(elements).find((el) => el.id === nodeId);
   const parent = node && getMindmapParent(elements, node);
   if (!node || !parent) {
     return elements as ExcalidrawElement[];
   }
 
-  const branch = new Set([
-    node.id,
-    ...getMindmapDescendants(elements, node.id).map((el) => el.id),
-  ]);
-  const centerX = node.x + node.width / 2;
-  const centerY = node.y + node.height / 2;
-
-  const target = nodes.find(
-    (el) =>
-      !branch.has(el.id) &&
-      centerX >= el.x &&
-      centerX <= el.x + el.width &&
-      centerY >= el.y &&
-      centerY <= el.y + el.height,
-  );
+  const target = getMindmapDropTarget(elements, nodeId);
   const newParent = target ?? parent;
   const root = getMindmapRoot(elements, newParent);
   const newParentData = getMindmapNodeData(newParent)!;
+  const centerX = node.x + node.width / 2;
+  const centerY = node.y + node.height / 2;
 
-  let { side, color } = getMindmapNodeData(node)!;
-  if (!newParentData.parentId) {
-    side = centerX < root.x + root.width / 2 ? "left" : "right";
-    if (target) {
-      color = getNewChildData(elements, newParent).color;
-    }
-  } else {
-    side = newParentData.side;
-    color = newParentData.color;
-  }
+  const side = newParentData.parentId
+    ? newParentData.side
+    : centerX < root.x + root.width / 2
+    ? "left"
+    : "right";
 
   const siblings = getMindmapChildren(elements, newParent.id).filter(
     (el) => el.id !== node.id,
@@ -351,21 +530,179 @@ export const dropMindmapNode = (
   );
   const order = below
     ? getMindmapNodeData(below)!.order - 0.5
-    : (siblings.length
-        ? getMindmapNodeData(siblings[siblings.length - 1])!.order
-        : -1) + 1;
+    : getLastOrder(siblings) + 1;
 
-  return elements.map((el) => {
-    if (!branch.has(el.id) || !isMindmapNode(el)) {
+  return moveBranch(elements, node.id, newParent.id, order, side);
+};
+
+/**
+ * Keyboard rearranging: up / down reorders; towards the parent moves a level
+ * up (or switches sides for a main branch); away from it moves the topic under
+ * the sibling above.
+ */
+export const shiftMindmapNode = (
+  elements: Elements,
+  nodeId: string,
+  direction: "up" | "down" | "left" | "right",
+): ExcalidrawElement[] => {
+  const unchanged = elements as ExcalidrawElement[];
+  const node = getNodes(elements).find((el) => el.id === nodeId);
+  const parent = node && getMindmapParent(elements, node);
+  if (!node || !parent) {
+    return unchanged;
+  }
+  const data = getMindmapNodeData(node)!;
+  const parentData = getMindmapNodeData(parent)!;
+  const siblings = getMindmapChildren(elements, parent.id).filter(
+    (el) => getMindmapNodeData(el)!.side === data.side,
+  );
+  const position = siblings.findIndex((el) => el.id === nodeId);
+
+  if (direction === "up" || direction === "down") {
+    const other = siblings[position + (direction === "up" ? -1 : 1)];
+    if (!other) {
+      return unchanged;
+    }
+    const otherOrder = getMindmapNodeData(other)!.order;
+    return elements.map((el) =>
+      el.id === node.id || el.id === other.id
+        ? newElementWith(el, {
+            customData: withNodeData(el, {
+              order: el.id === node.id ? otherOrder : data.order,
+            }),
+          })
+        : el,
+    );
+  }
+
+  if (direction !== data.side) {
+    const grandparent = getMindmapParent(elements, parent);
+    if (grandparent) {
+      return moveBranch(
+        elements,
+        nodeId,
+        grandparent.id,
+        parentData.order + 0.5,
+        parentData.side,
+      );
+    }
+    return moveBranch(elements, nodeId, parent.id, data.order, direction);
+  }
+
+  const above = siblings[position - 1];
+  if (!above) {
+    return unchanged;
+  }
+  return moveBranch(
+    elements,
+    nodeId,
+    above.id,
+    getLastOrder(getMindmapChildren(elements, above.id)) + 1,
+    data.side,
+  );
+};
+
+// -----------------------------------------------------------------------------
+// styling a branch
+// -----------------------------------------------------------------------------
+
+type BranchStyle = {
+  strokeColor?: string;
+  backgroundColor?: string;
+  width?: ExcalidrawElement["strokeWidth"];
+  style?: ExcalidrawElement["strokeStyle"];
+};
+
+/**
+ * Spreads a style change made by the user down the branch: recolouring a topic
+ * or its line recolours everything below it; changing a line's width or dash
+ * style applies to the lines below it too.
+ */
+export const propagateMindmapStyle = (
+  prevElements: Elements,
+  nextElements: Elements,
+): ExcalidrawElement[] => {
+  const unchanged = nextElements as ExcalidrawElement[];
+  const nodes = getNodes(nextElements);
+  if (!nodes.length) {
+    return unchanged;
+  }
+  const prev = arrayToMap(prevElements);
+  const changes = new Map<string, BranchStyle>();
+
+  for (const element of nextElements) {
+    const before = prev.get(element.id);
+    if (!before || before === element || element.isDeleted) {
+      continue;
+    }
+    const edge = getMindmapEdgeData(element);
+    if (!edge && !isMindmapNode(element)) {
+      continue;
+    }
+    const change: BranchStyle = {};
+    if (before.strokeColor !== element.strokeColor) {
+      change.strokeColor = element.strokeColor;
+    }
+    if (edge) {
+      if (before.strokeWidth !== element.strokeWidth) {
+        change.width = element.strokeWidth;
+      }
+      if (before.strokeStyle !== element.strokeStyle) {
+        change.style = element.strokeStyle;
+      }
+    } else if (before.backgroundColor !== element.backgroundColor) {
+      change.backgroundColor = element.backgroundColor;
+    }
+    if (Object.keys(change).length) {
+      const id = edge ? edge.childId : element.id;
+      changes.set(id, { ...changes.get(id), ...change });
+    }
+  }
+  if (!changes.size) {
+    return unchanged;
+  }
+
+  const index = getChildrenIndex(nodes);
+  const nodesMap = arrayToMap(nodes);
+  const applied = new Map<string, BranchStyle>();
+  const visit = (node: ExcalidrawElement, inherited: BranchStyle) => {
+    if (applied.has(node.id)) {
+      return;
+    }
+    const effective = { ...inherited, ...changes.get(node.id) };
+    applied.set(node.id, effective);
+    // restyling the central topic must not repaint the whole map
+    const passOn = getMindmapNodeData(node)!.parentId ? effective : {};
+    for (const child of index.get(node.id) ?? []) {
+      visit(child, passOn);
+    }
+  };
+  for (const node of nodes) {
+    const { parentId } = getMindmapNodeData(node)!;
+    if (!parentId || !nodesMap.has(parentId)) {
+      visit(node, {});
+    }
+  }
+
+  return nextElements.map((el) => {
+    const style = applied.get(el.id);
+    if (!style || !Object.keys(style).length) {
       return el;
     }
+    const { strokeColor, backgroundColor, width, style: dash } = style;
+    const line = getMindmapNodeData(el)!.line;
     return newElementWith(el, {
-      customData: withNodeData(
-        el,
-        el.id === node.id
-          ? { parentId: newParent.id, order, side, color }
-          : { side, color },
-      ),
+      ...(strokeColor && { strokeColor }),
+      ...(backgroundColor && { backgroundColor }),
+      ...((width !== undefined || dash) && {
+        customData: withNodeData(el, {
+          line: {
+            ...line,
+            ...(width !== undefined && { width }),
+            ...(dash && { style: dash }),
+          },
+        }),
+      }),
     });
   });
 };
@@ -502,6 +839,14 @@ export const syncMindmaps = (
   const elementsMap = arrayToMap(elements);
   const nodesMap = arrayToMap(nodes);
   const index = getChildrenIndex(nodes);
+  const hidden = getCollapsedAway(nodes, index);
+  // collapsed topics take up no room for their subtopics
+  const visibleIndex = new Map(index);
+  for (const node of nodes) {
+    if (getMindmapNodeData(node)!.collapsed) {
+      visibleIndex.delete(node.id);
+    }
+  }
   const updates = new Map<string, ExcalidrawElement>();
   const boxes = new Map<string, Box>();
   const texts = new Map<
@@ -534,7 +879,25 @@ export const syncMindmaps = (
     for (const node of nodes) {
       const { parentId } = getMindmapNodeData(node)!;
       if (!parentId || !nodesMap.has(parentId)) {
-        layoutTree(node, index, boxes);
+        layoutTree(node, visibleIndex, boxes);
+      }
+    }
+    // tuck collapsed subtopics behind the topic that hides them
+    const tuck = (id: string, center: { x: number; y: number }) => {
+      for (const child of index.get(id) ?? []) {
+        const box = boxes.get(child.id)!;
+        box.x = center.x - box.width / 2;
+        box.y = center.y - box.height / 2;
+        tuck(child.id, center);
+      }
+    };
+    for (const node of nodes) {
+      if (getMindmapNodeData(node)!.collapsed && !hidden.has(node.id)) {
+        const box = boxes.get(node.id)!;
+        tuck(node.id, {
+          x: box.x + box.width / 2,
+          y: box.y + box.height / 2,
+        });
       }
     }
   }
@@ -602,20 +965,25 @@ export const syncMindmaps = (
       boxes.get(data.parentId)!,
       boxes.get(node.id)!,
     );
-    const strokeColor = getColors(data.color).stroke;
+    const style = {
+      strokeColor: node.strokeColor,
+      strokeWidth: data.line?.width ?? (1 as const),
+      strokeStyle: data.line?.style ?? ("solid" as const),
+    };
     const edge = edges.get(node.id);
 
     if (!edge || edge.type !== "line") {
       newEdges.push(
-        newLinearElement({
-          type: "line",
-          ...geometry,
-          strokeColor,
-          strokeWidth: 2,
-          roughness: 0,
-          locked: true,
-          customData: { mindmap: { type: "edge", childId: node.id } },
-        }),
+        withVisibility(
+          newLinearElement({
+            type: "line",
+            ...geometry,
+            ...style,
+            roughness: 0,
+            customData: { mindmap: { type: "edge", childId: node.id } },
+          }),
+          hidden.has(node.id),
+        ),
       );
       continue;
     }
@@ -623,13 +991,46 @@ export const syncMindmaps = (
     const last = edge.points[edge.points.length - 1];
     const nextLast = geometry.points[geometry.points.length - 1];
     if (
-      edge.strokeColor !== strokeColor ||
+      edge.strokeColor !== style.strokeColor ||
+      edge.strokeWidth !== style.strokeWidth ||
+      edge.strokeStyle !== style.strokeStyle ||
+      // lines from earlier versions were locked
+      (edge.locked && !isMindmapHidden(edge)) ||
       differs(edge.x, geometry.x) ||
       differs(edge.y, geometry.y) ||
       differs(last[0], nextLast[0]) ||
       differs(last[1], nextLast[1])
     ) {
-      updates.set(edge.id, newElementWith(edge, { ...geometry, strokeColor }));
+      updates.set(
+        edge.id,
+        newElementWith(edge, { ...geometry, ...style, locked: false }),
+      );
+    }
+  }
+
+  // show / hide according to what is collapsed
+  for (const element of elements) {
+    if (element.isDeleted) {
+      continue;
+    }
+    const edge = getMindmapEdgeData(element);
+    const topicId = edge
+      ? edge.childId
+      : isMindmapNode(element)
+      ? element.id
+      : element.type === "text" && element.containerId
+      ? element.containerId
+      : null;
+    if (!topicId || (!nodesMap.has(topicId) && !isMindmapHidden(element))) {
+      continue;
+    }
+    const current = updates.get(element.id) ?? element;
+    if (current.isDeleted) {
+      continue;
+    }
+    const next = withVisibility(current, hidden.has(topicId));
+    if (next !== current) {
+      updates.set(element.id, next);
     }
   }
 

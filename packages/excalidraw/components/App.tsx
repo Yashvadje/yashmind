@@ -263,6 +263,11 @@ import {
   getBindingStrategyForDraggingBindingElementEndpoints,
   parseElementLinkFromURL,
   dropMindmapNode,
+  isMindmapHidden,
+  propagateMindmapStyle,
+  setMindmapCollapsed,
+  shiftMindmapNode,
+  getMindmapDescendants,
   expandMindmapSelection,
   getMindmapChildren,
   getMindmapNodeData,
@@ -2363,8 +2368,7 @@ class App extends React.Component<AppProps, AppState> {
                                 this.state.viewBackgroundColor,
                               embedsValidationStatus:
                                 this.embedsValidationStatus,
-                              elementsPendingErasure:
-                                this.elementsPendingErasure,
+                              elementsPendingErasure: this.getFadedElements(),
                               pendingFlowchartNodes:
                                 this.flowChartCreator.pendingNodes,
                               theme: this.state.theme,
@@ -2386,8 +2390,7 @@ class App extends React.Component<AppProps, AppState> {
                                   this.state.viewBackgroundColor,
                                 embedsValidationStatus:
                                   this.embedsValidationStatus,
-                                elementsPendingErasure:
-                                  this.elementsPendingErasure,
+                                elementsPendingErasure: this.getFadedElements(),
                                 pendingFlowchartNodes: null,
                                 theme: this.state.theme,
                               }}
@@ -2796,7 +2799,20 @@ class App extends React.Component<AppProps, AppState> {
 
     let editingTextElement: AppState["editingTextElement"] | null = null;
     if (actionResult.elements) {
-      this.scene.replaceAllElements(actionResult.elements);
+      // (not for undo / redo, which restore exact states)
+      const isUserChange =
+        actionResult.captureUpdate !== CaptureUpdateAction.NEVER;
+      this.scene.replaceAllElements(
+        isUserChange
+          ? propagateMindmapStyle(
+              this.scene.getElementsIncludingDeleted(),
+              actionResult.elements,
+            )
+          : actionResult.elements,
+      );
+      if (isUserChange) {
+        this.syncMindmaps();
+      }
       didUpdate = true;
     }
 
@@ -4746,10 +4762,121 @@ class App extends React.Component<AppProps, AppState> {
     });
   };
 
-  private getMindmapTopicOptions = () => ({
+  private getMindmapTopicOptions = (parent?: ExcalidrawElement | null) => ({
     fontFamily: this.state.currentItemFontFamily,
-    roughness: this.state.currentItemRoughness,
+    parent,
   });
+
+  // the branch being focused; a view setting, never saved
+  public mindmapFocusId: string | null = null;
+  private mindmapDimCache: {
+    key: string;
+    ids: ElementsPendingErasure;
+  } | null = null;
+
+  /** elements drawn faded: pending erasure, plus all outside a focused branch */
+  private getFadedElements = (): ElementsPendingErasure => {
+    const focused =
+      this.mindmapFocusId &&
+      this.scene.getNonDeletedElement(this.mindmapFocusId);
+    if (!focused) {
+      return this.elementsPendingErasure;
+    }
+    const key = `${focused.id}:${this.scene.getSceneNonce()}:${
+      this.elementsPendingErasure.size
+    }`;
+    if (this.mindmapDimCache?.key !== key) {
+      const elements = this.scene.getNonDeletedElements();
+      const topics = new Set([
+        focused.id,
+        ...getMindmapDescendants(elements, focused.id).map((el) => el.id),
+      ]);
+      const ids: ElementsPendingErasure = new Set(this.elementsPendingErasure);
+      for (const el of elements) {
+        const inBranch =
+          topics.has(el.id) ||
+          (el.type === "text" &&
+            el.containerId &&
+            topics.has(el.containerId)) ||
+          (el.customData?.mindmap?.type === "edge" &&
+            el.customData.mindmap.childId !== focused.id &&
+            topics.has(el.customData.mindmap.childId));
+        if (!inBranch) {
+          ids.add(el.id);
+        }
+      }
+      this.mindmapDimCache = { key, ids };
+    }
+    return this.mindmapDimCache.ids;
+  };
+
+  public focusMindmapBranch = (id: string | null) => {
+    this.mindmapFocusId = id;
+    this.mindmapDimCache = null;
+    this.scene.triggerUpdate();
+    if (id) {
+      const node = this.scene.getNonDeletedElement(id);
+      if (node) {
+        this.scrollToContent(
+          [
+            node,
+            ...getMindmapDescendants(
+              this.scene.getNonDeletedElements(),
+              id,
+            ).filter((el) => !isMindmapHidden(el)),
+          ],
+          { fitToContent: true, animate: true, duration: 300 },
+        );
+      }
+    }
+  };
+
+  public toggleMindmapCollapse = (id: string) => {
+    const node = this.scene.getNonDeletedElement(id);
+    const elements = this.scene.getElementsIncludingDeleted();
+    if (!node || !getMindmapChildren(elements, id).length) {
+      return;
+    }
+    this.scene.replaceAllElements(
+      setMindmapCollapsed(elements, id, !getMindmapNodeData(node)!.collapsed),
+    );
+    this.syncMindmaps();
+    this.store.scheduleCapture();
+    this.selectMindmapNode(id);
+  };
+
+  private shiftMindmapBranch = (id: string, key: string) => {
+    const elements = this.scene.getElementsIncludingDeleted();
+    const nextElements = shiftMindmapNode(
+      elements,
+      id,
+      key.replace("Arrow", "").toLowerCase() as
+        | "up"
+        | "down"
+        | "left"
+        | "right",
+    );
+    if (nextElements !== elements) {
+      this.scene.replaceAllElements(nextElements);
+      this.syncMindmaps();
+      this.store.scheduleCapture();
+      this.selectMindmapNode(id);
+    }
+  };
+
+  /** starts editing a topic, replacing its text with what was just typed */
+  private typeIntoMindmapNode = (id: string, typed: string) => {
+    this.editMindmapNode(id);
+    const editor =
+      this.excalidrawContainerRef.current?.querySelector<HTMLTextAreaElement>(
+        ".excalidraw-wysiwyg",
+      );
+    if (editor) {
+      editor.value = typed;
+      editor.setSelectionRange(typed.length, typed.length);
+      editor.dispatchEvent(new Event("input"));
+    }
+  };
 
   public addMindmapTopic = (id: string, kind: "child" | "sibling") => {
     const elements = this.scene.getNonDeletedElements();
@@ -4762,11 +4889,20 @@ class App extends React.Component<AppProps, AppState> {
       kind === "sibling" && getMindmapParent(elements, current)
         ? getNewSiblingData(elements, current)
         : getNewChildData(elements, current);
+    const parent = this.scene.getNonDeletedElement(data.parentId!);
     const { node, text } = newMindmapTopic(
       current.x,
       current.y,
       data,
-      this.getMindmapTopicOptions(),
+      this.getMindmapTopicOptions(parent),
+    );
+    // adding to a collapsed topic opens it
+    this.scene.replaceAllElements(
+      setMindmapCollapsed(
+        this.scene.getElementsIncludingDeleted(),
+        data.parentId!,
+        false,
+      ),
     );
     this.insertNewElements([node, text]);
     this.syncMindmaps();
@@ -4830,7 +4966,9 @@ class App extends React.Component<AppProps, AppState> {
 
     if (key === KEYS.ARROW_LEFT || key === KEYS.ARROW_RIGHT) {
       const direction = key === KEYS.ARROW_LEFT ? "left" : "right";
-      const children = getMindmapChildren(elements, node.id);
+      const children = getMindmapChildren(elements, node.id).filter(
+        (el) => !isMindmapHidden(el),
+      );
       if (node.id === root.id) {
         next = children.find(
           (el) => getMindmapNodeData(el)!.side === direction,
@@ -4854,6 +4992,7 @@ class App extends React.Component<AppProps, AppState> {
         .filter(
           (el) =>
             isMindmapNode(el) &&
+            !isMindmapHidden(el) &&
             getMindmapNodeData(el)!.side === data.side &&
             getMindmapRoot(elements, el).id === root.id &&
             depth(el) === depth(node),
@@ -4871,10 +5010,6 @@ class App extends React.Component<AppProps, AppState> {
   /** @returns true when the key was consumed by a selected mind map topic */
   private handleMindmapKey = (event: React.KeyboardEvent | KeyboardEvent) => {
     if (
-      event.ctrlKey ||
-      event.metaKey ||
-      event.altKey ||
-      event.shiftKey ||
       this.state.viewModeEnabled ||
       this.state.editingTextElement ||
       this.state.openDialog ||
@@ -4883,19 +5018,51 @@ class App extends React.Component<AppProps, AppState> {
       return false;
     }
     const selected = this.scene.getSelectedElements(this.state);
-    if (selected.length !== 1 || !isMindmapNode(selected[0])) {
-      return false;
-    }
-    const node = selected[0];
+    const node =
+      selected.length === 1 && isMindmapNode(selected[0]) ? selected[0] : null;
+    const mod = event.ctrlKey || event.metaKey;
+    const plain = !mod && !event.altKey && !event.shiftKey;
 
-    if (event.key === KEYS.TAB) {
+    if (plain && event.key === KEYS.ESCAPE && this.mindmapFocusId) {
+      this.focusMindmapBranch(null);
+    } else if (!node) {
+      return false;
+    } else if (mod && !event.altKey && !event.shiftKey && event.key === ".") {
+      this.toggleMindmapCollapse(node.id);
+    } else if (
+      event.altKey &&
+      !mod &&
+      (event.code === "Period" || event.key === ".")
+    ) {
+      this.focusMindmapBranch(this.mindmapFocusId ? null : node.id);
+    } else if (
+      mod &&
+      !event.altKey &&
+      !event.shiftKey &&
+      isArrowKey(event.key)
+    ) {
+      this.shiftMindmapBranch(node.id, event.key);
+    } else if (plain && event.key === KEYS.TAB) {
       this.addMindmapTopic(node.id, "child");
-    } else if (event.key === KEYS.ENTER) {
+    } else if (plain && event.key === KEYS.ENTER) {
       this.addMindmapTopic(node.id, "sibling");
-    } else if (event.key === "F2") {
+    } else if (plain && event.key === "F2") {
       this.editMindmapNode(node.id);
-    } else if (isArrowKey(event.key)) {
+    } else if (plain && isArrowKey(event.key)) {
       this.navigateMindmap(node, event.key);
+    } else if (
+      !mod &&
+      !event.altKey &&
+      // letters and digits only, and no Shift+number (zoom shortcuts)
+      !(event.shiftKey && event.code?.startsWith("Digit")) &&
+      /^[\p{L}\p{N}]$/u.test(event.key)
+    ) {
+      this.typeIntoMindmapNode(
+        node.id,
+        event.getModifierState?.("CapsLock") && !event.shiftKey
+          ? event.key.toUpperCase()
+          : event.key,
+      );
     } else {
       return false;
     }
@@ -6227,7 +6394,7 @@ class App extends React.Component<AppProps, AppState> {
                   !(isTextElement(element) && element.containerId)),
             )
     )
-      .filter((el) => this.hitElement(x, y, el))
+      .filter((el) => !isMindmapHidden(el) && this.hitElement(x, y, el))
       .filter((element) => {
         // hitting a frame's element from outside the frame is not considered a hit
         const containingFrame = getContainingFrame(element, elementsMap);
@@ -10824,6 +10991,22 @@ class App extends React.Component<AppProps, AppState> {
         snapLines: updateStable(prevState.snapLines, []),
         originSnapOffset: null,
       }));
+
+      const tapped = pointerDownState.hit.element;
+      if (
+        childEvent.pointerType !== "mouse" &&
+        this.state.activeTool.type === this.state.preferredSelectionTool.type &&
+        !pointerDownState.drag.hasOccurred &&
+        !pointerDownState.resize.isResizing &&
+        !pointerDownState.hit.wasAddedToSelection &&
+        tapped &&
+        isMindmapNode(tapped) &&
+        this.state.selectedElementIds[tapped.id] &&
+        Object.keys(this.state.selectedElementIds).length === 1
+      ) {
+        // after this handler has finished its own state updates
+        setTimeout(() => this.editMindmapNode(tapped.id));
+      }
 
       if (pointerDownState.drag.hasOccurred || isResizing) {
         const hitId = pointerDownState.hit.element?.id;

@@ -1,6 +1,8 @@
 .excalidraw .mindmap-toolbar {
   position: absolute;
   z-index: var(--zIndex-layerUI);
+  left: 50%;
+  top: 6rem;
   transform: translateX(-50%);
   display: flex;
   gap: 0.25rem;
@@ -25,4 +27,31 @@
       background: var(--button-hover-bg);
     }
   }
+}
+
+.excalidraw .mindmap-badge {
+  position: absolute;
+  z-index: var(--zIndex-layerUI);
+  min-width: 1.75rem;
+  height: 1.5rem;
+  padding: 0 0.35rem;
+  border: 1px solid;
+  border-radius: 1rem;
+  background: var(--island-bg-color);
+  color: var(--text-primary-color);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+  pointer-events: all;
+}
+
+.excalidraw .mindmap-drop-target {
+  position: absolute;
+  z-index: var(--zIndex-layerUI);
+  margin: -6px;
+  padding: 4px;
+  box-sizing: content-box;
+  border: 2px dashed var(--color-primary);
+  border-radius: 10px;
+  pointer-events: none;
 }
