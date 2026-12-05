@@ -1297,6 +1297,11 @@ export type AppClassProperties = {
   canvas: HTMLCanvasElement;
   focusContainer(): void;
   setStylesPanelPinned: App["setStylesPanelPinned"];
+  updateMindmapNode: App["updateMindmapNode"];
+  rewriteMindmapText: App["rewriteMindmapText"];
+  connectMindmapTopics: App["connectMindmapTopics"];
+  openMindmapLink: App["openMindmapLink"];
+  selectMindmapNode: App["selectMindmapNode"];
   createMindmap: App["createMindmap"];
   addMindmapTopic: App["addMindmapTopic"];
   editMindmapNode: App["editMindmapNode"];

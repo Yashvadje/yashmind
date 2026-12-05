@@ -97,6 +97,7 @@ import {
   getHoveredElementForBinding,
   isBindingEnabled,
   updateBoundElements,
+  bindBindingElement,
   getFrameArrowIdsToReattach,
   isBoundToElementNotIn,
   moveFrameArrows,
@@ -206,6 +207,7 @@ import {
   isMindmapHidden,
   propagateMindmapStyle,
   setMindmapCollapsed,
+  setMindmapNodeData,
   shiftMindmapNode,
   getMindmapDescendants,
   expandMindmapSelection,
@@ -5135,7 +5137,11 @@ class App extends React.Component<AppProps, AppState> {
     }
   };
 
-  private selectMindmapNode = (id: string) => {
+  public openMindmapLink = () => {
+    this.actionManager.executeAction(actionLink);
+  };
+
+  public selectMindmapNode = (id: string) => {
     flushSync(() => {
       this.setState((prevState) => ({
         selectedElementIds: makeNextSelectedElementIds(
@@ -5334,6 +5340,95 @@ class App extends React.Component<AppProps, AppState> {
     this.syncMindmaps();
     this.store.scheduleCapture();
     this.editMindmapNode(node.id);
+  };
+
+  private commitMindmap = (elements: readonly ExcalidrawElement[]) => {
+    this.scene.replaceAllElements(elements);
+    this.syncMindmaps();
+    this.store.scheduleCapture();
+    this.scene.triggerUpdate();
+  };
+
+  public updateMindmapNode = (
+    id: string,
+    patch: Parameters<typeof setMindmapNodeData>[2],
+  ) => {
+    this.commitMindmap(
+      setMindmapNodeData(this.scene.getElementsIncludingDeleted(), id, patch),
+    );
+  };
+
+  /** rewrites a topic's text (used for task boxes and icons) */
+  public rewriteMindmapText = (
+    id: string,
+    rewrite: (text: string) => string,
+  ) => {
+    const node = this.scene.getNonDeletedElement(id);
+    const textElement =
+      node && getBoundTextElement(node, this.scene.getNonDeletedElementsMap());
+    if (!textElement) {
+      return;
+    }
+    const next = rewrite(textElement.originalText);
+    this.commitMindmap(
+      this.scene
+        .getElementsIncludingDeleted()
+        .map((element) =>
+          element.id === textElement.id && isTextElement(element)
+            ? newElementWith(element, { originalText: next, text: next })
+            : element,
+        ),
+    );
+  };
+
+  /** a dashed cross-link between two topics; double-click it to label it */
+  public connectMindmapTopics = (startId: string, endId: string) => {
+    const start = this.scene.getNonDeletedElement(startId);
+    const end = this.scene.getNonDeletedElement(endId);
+    if (
+      !start ||
+      !end ||
+      !isBindableElement(start) ||
+      !isBindableElement(end)
+    ) {
+      return;
+    }
+    const x = start.x + start.width / 2;
+    const y = start.y + start.height / 2;
+    const dx = end.x + end.width / 2 - x;
+    const dy = end.y + end.height / 2 - y;
+    const arrow = newArrowElement({
+      type: "arrow",
+      x,
+      y,
+      width: Math.abs(dx),
+      height: Math.abs(dy),
+      points: [pointFrom<LocalPoint>(0, 0), pointFrom<LocalPoint>(dx, dy)],
+      strokeColor: "#868e96",
+      strokeStyle: "dashed",
+      strokeWidth: 1,
+      roughness: 0,
+      endArrowhead: "arrow",
+    });
+    this.insertNewElements([arrow]);
+    bindBindingElement(
+      arrow,
+      start,
+      "orbit",
+      "start",
+      this.scene,
+      this.state.zoom,
+    );
+    bindBindingElement(arrow, end, "orbit", "end", this.scene, this.state.zoom);
+    updateBoundElements(start, this.scene);
+    updateBoundElements(end, this.scene);
+    this.store.scheduleCapture();
+    this.setState({
+      selectedElementIds: makeNextSelectedElementIds(
+        { [arrow.id]: true },
+        this.state,
+      ),
+    });
   };
 
   public createMindmap = () => {

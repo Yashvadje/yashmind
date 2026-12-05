@@ -24,12 +24,18 @@ import { newElement, newLinearElement, newTextElement } from "./newElement";
 import { measureText } from "./textMeasurements";
 import { wrapText } from "./textWrapping";
 
-import type {
-  ExcalidrawElement,
-  ExcalidrawTextElement,
-} from "./types";
+import type { ExcalidrawElement, ExcalidrawTextElement } from "./types";
 
 export type MindmapSide = "left" | "right";
+
+export const MINDMAP_LAYOUTS = [
+  "horizontal",
+  "down",
+  "radial",
+  "list",
+  "free",
+] as const;
+export type MindmapLayout = typeof MINDMAP_LAYOUTS[number];
 
 export type MindmapNodeData = {
   type: "node";
@@ -42,6 +48,11 @@ export type MindmapNodeData = {
   /** index into MINDMAP_PALETTE; -1 for the central topic */
   color: number;
   collapsed?: boolean;
+  /** how the whole map is arranged; read from the central topic only */
+  layout?: MindmapLayout;
+  note?: string;
+  /** draw a border around this topic and everything below it */
+  boundary?: boolean;
   /** how the line leading to this topic is drawn */
   line?: {
     width?: ExcalidrawElement["strokeWidth"];
@@ -91,6 +102,32 @@ const getMindmapEdgeData = (
   const data = element.customData?.mindmap;
   return data?.type === "edge" ? (data as MindmapEdgeData) : null;
 };
+
+type MindmapBoundaryData = { type: "boundary"; nodeId: string };
+
+const getMindmapBoundaryData = (
+  element: ExcalidrawElement,
+): MindmapBoundaryData | null => {
+  const data = element.customData?.mindmap;
+  return data?.type === "boundary" ? (data as MindmapBoundaryData) : null;
+};
+
+export const getMindmapLayout = (
+  elements: Elements,
+  element: ExcalidrawElement,
+): MindmapLayout =>
+  getMindmapNodeData(getMindmapRoot(elements, element))?.layout ?? "horizontal";
+
+export const setMindmapNodeData = (
+  elements: Elements,
+  nodeId: string,
+  patch: Partial<Pick<MindmapNodeData, "layout" | "note" | "boundary">>,
+): ExcalidrawElement[] =>
+  elements.map((el) =>
+    el.id === nodeId && isMindmapNode(el)
+      ? newElementWith(el, { customData: withNodeData(el, patch) })
+      : el,
+  );
 
 const withNodeData = (
   element: ExcalidrawElement,
@@ -510,6 +547,11 @@ export const dropMindmapNode = (
   }
 
   const target = getMindmapDropTarget(elements, nodeId);
+  const layout = getMindmapLayout(elements, node);
+  // in a free-form map topics simply stay where they are put
+  if (!target && layout === "free") {
+    return elements as ExcalidrawElement[];
+  }
   const newParent = target ?? parent;
   const root = getMindmapRoot(elements, newParent);
   const newParentData = getMindmapNodeData(newParent)!;
@@ -525,9 +567,12 @@ export const dropMindmapNode = (
   const siblings = getMindmapChildren(elements, newParent.id).filter(
     (el) => el.id !== node.id,
   );
-  const below = siblings.find(
-    (el) =>
-      getMindmapNodeData(el)!.side === side && el.y + el.height / 2 > centerY,
+  const below = siblings.find((el) =>
+    layout === "down"
+      ? el.x + el.width / 2 > centerX
+      : layout === "horizontal"
+      ? getMindmapNodeData(el)!.side === side && el.y + el.height / 2 > centerY
+      : el.y + el.height / 2 > centerY,
   );
   const order = below
     ? getMindmapNodeData(below)!.order - 0.5
@@ -790,7 +835,220 @@ const layoutTree = (
   }
 };
 
-const getEdgeGeometry = (parent: Box, child: Box) => {
+const GAP_DOWN = 56;
+const GAP_SIDE = 24;
+const LIST_INDENT = 40;
+const LIST_GAP = 14;
+const RING = 185;
+
+/** top-down: subtopics sit in a row below their topic */
+const layoutDown = (
+  root: ExcalidrawElement,
+  index: Map<string, ExcalidrawElement[]>,
+  boxes: Map<string, Box>,
+) => {
+  const widths = new Map<string, number>();
+  const rowWidth = (nodes: ExcalidrawElement[]): number =>
+    nodes.reduce((sum, node) => sum + measure(node), 0) +
+    GAP_SIDE * Math.max(0, nodes.length - 1);
+  const measure = (node: ExcalidrawElement): number => {
+    let width = widths.get(node.id);
+    if (width === undefined) {
+      widths.set(node.id, 0);
+      width = Math.max(
+        boxes.get(node.id)!.width,
+        rowWidth(index.get(node.id) ?? []),
+      );
+      widths.set(node.id, width);
+    }
+    return width;
+  };
+  const visited = new Set([root.id]);
+  const place = (parent: ExcalidrawElement) => {
+    const parentBox = boxes.get(parent.id)!;
+    const children = index.get(parent.id) ?? [];
+    let left = parentBox.x + parentBox.width / 2 - rowWidth(children) / 2;
+    for (const child of children) {
+      if (visited.has(child.id)) {
+        continue;
+      }
+      visited.add(child.id);
+      const box = boxes.get(child.id)!;
+      box.x = left + (measure(child) - box.width) / 2;
+      box.y = parentBox.y + parentBox.height + GAP_DOWN;
+      left += measure(child) + GAP_SIDE;
+      place(child);
+    }
+  };
+  place(root);
+};
+
+/** an indented list, like an outline */
+const layoutList = (
+  root: ExcalidrawElement,
+  index: Map<string, ExcalidrawElement[]>,
+  boxes: Map<string, Box>,
+) => {
+  const rootBox = boxes.get(root.id)!;
+  let top = rootBox.y + rootBox.height + LIST_GAP;
+  const visited = new Set([root.id]);
+  const place = (parent: ExcalidrawElement) => {
+    for (const child of index.get(parent.id) ?? []) {
+      if (visited.has(child.id)) {
+        continue;
+      }
+      visited.add(child.id);
+      const box = boxes.get(child.id)!;
+      box.x = boxes.get(parent.id)!.x + LIST_INDENT;
+      box.y = top;
+      top += box.height + LIST_GAP;
+      place(child);
+    }
+  };
+  place(root);
+};
+
+/** rings around the central topic, each branch getting its share of them */
+const layoutRadial = (
+  root: ExcalidrawElement,
+  index: Map<string, ExcalidrawElement[]>,
+  boxes: Map<string, Box>,
+) => {
+  const counts = new Map<string, number>();
+  const leaves = (node: ExcalidrawElement): number => {
+    let count = counts.get(node.id);
+    if (count === undefined) {
+      counts.set(node.id, 1);
+      const children = index.get(node.id) ?? [];
+      count = children.length
+        ? children.reduce((sum, child) => sum + leaves(child), 0)
+        : 1;
+      counts.set(node.id, count);
+    }
+    return count;
+  };
+  const rootBox = boxes.get(root.id)!;
+  const centerX = rootBox.x + rootBox.width / 2;
+  const centerY = rootBox.y + rootBox.height / 2;
+  // wide enough that neighbouring topics on the ring don't collide
+  const ring = Math.max(RING, (leaves(root) * 90) / (2 * Math.PI));
+  const visited = new Set([root.id]);
+  const place = (
+    parent: ExcalidrawElement,
+    from: number,
+    to: number,
+    depth: number,
+  ) => {
+    let angle = from;
+    for (const child of index.get(parent.id) ?? []) {
+      if (visited.has(child.id)) {
+        continue;
+      }
+      visited.add(child.id);
+      const share = ((to - from) * leaves(child)) / leaves(parent);
+      const middle = angle + share / 2;
+      const box = boxes.get(child.id)!;
+      // stretched sideways, as topics are much wider than they are tall
+      box.x = centerX + Math.cos(middle) * ring * depth * 1.3 - box.width / 2;
+      box.y = centerY + Math.sin(middle) * ring * depth * 0.8 - box.height / 2;
+      place(child, angle, angle + share, depth + 1);
+      angle += share;
+    }
+  };
+  place(root, -Math.PI / 2, (3 * Math.PI) / 2, 1);
+};
+
+const arrange = (
+  root: ExcalidrawElement,
+  index: Map<string, ExcalidrawElement[]>,
+  boxes: Map<string, Box>,
+) => {
+  switch (getMindmapNodeData(root)!.layout) {
+    case "down":
+      return layoutDown(root, index, boxes);
+    case "list":
+      return layoutList(root, index, boxes);
+    case "radial":
+      return layoutRadial(root, index, boxes);
+    case "free":
+      return;
+    default:
+      return layoutTree(root, index, boxes);
+  }
+};
+
+const toGeometry = (startX: number, startY: number, points: LocalPoint[]) => {
+  const xs = points.map((point) => point[0]);
+  const ys = points.map((point) => point[1]);
+  return {
+    x: startX,
+    y: startY,
+    points,
+    width: Math.max(...xs) - Math.min(...xs),
+    height: Math.max(...ys) - Math.min(...ys),
+  };
+};
+
+const getEdgeGeometry = (
+  parent: Box,
+  child: Box,
+  layout: MindmapLayout = "horizontal",
+) => {
+  const parentX = parent.x + parent.width / 2;
+  const parentY = parent.y + parent.height / 2;
+  const childX = child.x + child.width / 2;
+  const childY = child.y + child.height / 2;
+  // "free" maps connect along whichever direction is the longer one
+  const vertical =
+    layout === "down" ||
+    (layout === "free" &&
+      Math.abs(childY - parentY) > Math.abs(childX - parentX));
+
+  if (layout === "list") {
+    const startX = parent.x + Math.min(20, parent.width / 4);
+    const startY = parent.y + parent.height;
+    return toGeometry(startX, startY, [
+      pointFrom<LocalPoint>(0, 0),
+      pointFrom<LocalPoint>(0, childY - startY),
+      pointFrom<LocalPoint>(child.x - startX, childY - startY),
+    ]);
+  }
+  if (layout === "radial") {
+    // from border to border along the line joining the centres
+    const dx = childX - parentX;
+    const dy = childY - parentY;
+    const exit = (box: Box) =>
+      Math.min(
+        0.5,
+        box.width / 2 / Math.max(1, Math.abs(dx)),
+        box.height / 2 / Math.max(1, Math.abs(dy)),
+      );
+    const from = exit(parent);
+    const length = 1 - from - exit(child);
+    return toGeometry(parentX + dx * from, parentY + dy * from, [
+      pointFrom<LocalPoint>(0, 0),
+      pointFrom<LocalPoint>(dx * length, dy * length),
+    ]);
+  }
+  if (vertical) {
+    const below = childY >= parentY;
+    const startY = below ? parent.y + parent.height : parent.y;
+    const dx = childX - parentX;
+    const dy = (below ? child.y : child.y + child.height) - startY;
+    const points: LocalPoint[] = [];
+    for (let i = 0; i <= EDGE_SEGMENTS; i++) {
+      const t = i / EDGE_SEGMENTS;
+      points.push(
+        pointFrom<LocalPoint>(
+          dx * (3 * t * t * (1 - t) + t * t * t),
+          dy *
+            (1.5 * t * (1 - t) * (1 - t) + 1.5 * t * t * (1 - t) + t * t * t),
+        ),
+      );
+    }
+    return toGeometry(parentX, startY, points);
+  }
+
   const toRight = child.x + child.width / 2 >= parent.x + parent.width / 2;
   const startX = toRight ? parent.x + parent.width : parent.x;
   const startY = parent.y + parent.height / 2;
@@ -831,7 +1089,8 @@ export const syncMindmaps = (
 ): ExcalidrawElement[] => {
   const nodes = getNodes(elements);
   const hasEdges = elements.some(
-    (el) => !el.isDeleted && getMindmapEdgeData(el),
+    (el) =>
+      !el.isDeleted && (getMindmapEdgeData(el) || getMindmapBoundaryData(el)),
   );
   if (!nodes.length && !hasEdges) {
     return elements as ExcalidrawElement[];
@@ -880,7 +1139,7 @@ export const syncMindmaps = (
     for (const node of nodes) {
       const { parentId } = getMindmapNodeData(node)!;
       if (!parentId || !nodesMap.has(parentId)) {
-        layoutTree(node, visibleIndex, boxes);
+        arrange(node, visibleIndex, boxes);
       }
     }
     // tuck collapsed subtopics behind the topic that hides them
@@ -965,6 +1224,7 @@ export const syncMindmaps = (
     const geometry = getEdgeGeometry(
       boxes.get(data.parentId)!,
       boxes.get(node.id)!,
+      getMindmapLayout(nodes, node),
     );
     const style = {
       strokeColor: node.strokeColor,
@@ -991,7 +1251,12 @@ export const syncMindmaps = (
 
     const last = edge.points[edge.points.length - 1];
     const nextLast = geometry.points[geometry.points.length - 1];
+    const middle = edge.points[Math.floor(edge.points.length / 2)];
+    const nextMiddle = geometry.points[Math.floor(geometry.points.length / 2)];
     if (
+      edge.points.length !== geometry.points.length ||
+      differs(middle[0], nextMiddle[0]) ||
+      differs(middle[1], nextMiddle[1]) ||
       edge.strokeColor !== style.strokeColor ||
       edge.strokeWidth !== style.strokeWidth ||
       edge.strokeStyle !== style.strokeStyle ||
@@ -1035,7 +1300,77 @@ export const syncMindmaps = (
     }
   }
 
-  if (!updates.size && !newEdges.length) {
+  // borders around branches
+  const BORDER = 12;
+  const borders = new Map<string, ExcalidrawElement>();
+  for (const element of elements) {
+    const data = !element.isDeleted && getMindmapBoundaryData(element);
+    if (!data) {
+      continue;
+    }
+    const node = nodesMap.get(data.nodeId);
+    if (
+      node &&
+      getMindmapNodeData(node)!.boundary &&
+      !hidden.has(node.id) &&
+      !borders.has(data.nodeId)
+    ) {
+      borders.set(data.nodeId, element);
+    } else {
+      updates.set(element.id, newElementWith(element, { isDeleted: true }));
+    }
+  }
+  const newBorders: ExcalidrawElement[] = [];
+  for (const node of nodes) {
+    if (!getMindmapNodeData(node)!.boundary || hidden.has(node.id)) {
+      continue;
+    }
+    const members = [node, ...getMindmapDescendants(nodes, node.id)]
+      .filter((el) => !hidden.has(el.id))
+      .map((el) => boxes.get(el.id)!);
+    const x = Math.min(...members.map((box) => box.x)) - BORDER;
+    const y = Math.min(...members.map((box) => box.y)) - BORDER;
+    const geometry = {
+      x,
+      y,
+      width: Math.max(...members.map((box) => box.x + box.width)) + BORDER - x,
+      height:
+        Math.max(...members.map((box) => box.y + box.height)) + BORDER - y,
+    };
+    const border = borders.get(node.id);
+    if (!border) {
+      newBorders.push(
+        newElement({
+          type: "rectangle",
+          ...geometry,
+          strokeColor: node.strokeColor,
+          backgroundColor: "transparent",
+          strokeWidth: 1,
+          strokeStyle: "dashed",
+          roughness: 0,
+          roundness: { type: ROUNDNESS.ADAPTIVE_RADIUS },
+          locked: true,
+          customData: { mindmap: { type: "boundary", nodeId: node.id } },
+        }),
+      );
+    } else if (
+      border.strokeColor !== node.strokeColor ||
+      differs(border.x, geometry.x) ||
+      differs(border.y, geometry.y) ||
+      differs(border.width, geometry.width) ||
+      differs(border.height, geometry.height)
+    ) {
+      updates.set(
+        border.id,
+        newElementWith(border, {
+          ...geometry,
+          strokeColor: node.strokeColor,
+        }),
+      );
+    }
+  }
+
+  if (!updates.size && !newEdges.length && !newBorders.length) {
     return elements as ExcalidrawElement[];
   }
 
@@ -1045,5 +1380,6 @@ export const syncMindmaps = (
     const firstNode = next.findIndex((el) => isMindmapNode(el));
     next.splice(Math.max(0, firstNode), 0, ...newEdges);
   }
+  next.unshift(...newBorders);
   return next;
 };

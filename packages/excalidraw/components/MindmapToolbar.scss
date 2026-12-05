@@ -56,30 +56,105 @@
   pointer-events: none;
 }
 
-/* clear of the always-open menu and the style panel beside it */
-.excalidraw:not(.excalidraw--mobile):has(.dropdown-menu.main-menu)
-  .mindmap-toolbar {
-  left: min(calc(50% + 11rem), calc(100% - 14rem));
+.excalidraw .mindmap-toolbar {
+  .mindmap-popup {
+    position: absolute;
+    top: calc(100% + 0.25rem);
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.25rem;
+    width: 18rem;
+    max-width: 90vw;
+    padding: 0.5rem;
+    border-radius: var(--border-radius-lg);
+    background: var(--island-bg-color);
+    box-shadow: var(--shadow-island);
+    white-space: normal;
+  }
+
+  textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.5rem;
+    border: 1px solid var(--default-border-color);
+    border-radius: var(--border-radius-md);
+    background: var(--island-bg-color);
+    color: var(--text-primary-color);
+    font: inherit;
+    font-size: 16px;
+  }
 }
 
-/* with a style panel on screen, centre in the space beside it, wrapping if
-   that space is narrow */
-.excalidraw:not(.excalidraw--mobile):has(.selected-shape-actions)
-  .mindmap-toolbar {
-  left: 15.5rem;
-  right: 0.5rem;
+.excalidraw .mindmap-progress,
+.excalidraw .mindmap-note-mark {
+  position: absolute;
+  z-index: var(--zIndex-layerUI);
+  transform: translate(-50%, -50%);
+  padding: 0 0.35rem;
+  border-radius: 1rem;
+  background: var(--island-bg-color);
+  color: var(--text-primary-color);
+  box-shadow: var(--shadow-island);
+  font: inherit;
+  font-size: 0.7rem;
+}
+
+.excalidraw .mindmap-progress {
+  pointer-events: none;
+}
+
+.excalidraw .mindmap-note-mark {
+  border: 0;
+  cursor: pointer;
+  pointer-events: all;
+}
+
+/* the bar sits in whatever room the menu and panels leave free */
+.excalidraw .mindmap-toolbar {
+  left: var(--ym-left, 1rem);
+  right: var(--ym-right, 1rem);
   width: fit-content;
-  max-width: calc(100% - 16rem);
+  max-width: calc(100% - var(--ym-left, 1rem) - var(--ym-right, 1rem));
   margin-inline: auto;
   transform: none;
   flex-wrap: wrap;
   justify-content: center;
 }
 
+.excalidraw:not(.excalidraw--mobile):has(.selected-shape-actions) {
+  --ym-left: 15.5rem;
+}
+
 .excalidraw:not(.excalidraw--mobile):has(.dropdown-menu.main-menu):has(
     .selected-shape-actions
-  )
-  .mindmap-toolbar {
-  left: 32.5rem;
-  max-width: calc(100% - 33rem);
+  ) {
+  --ym-left: 32.5rem;
+}
+
+.excalidraw:has(.ym-rail) {
+  --ym-right: 10rem;
+}
+
+.excalidraw:has(.ym-panel) {
+  --ym-right: 26rem;
+}
+
+/* too narrow to sit between the panels (iPad upright): move to the bottom */
+@media (max-width: 1150px) {
+  .excalidraw .mindmap-toolbar {
+    top: auto;
+    bottom: 4.5rem;
+    left: 0.5rem;
+    right: 0.5rem;
+    max-width: calc(100% - 1rem);
+    z-index: calc(var(--zIndex-layerUI) + 1);
+
+    .mindmap-popup {
+      top: auto;
+      bottom: calc(100% + 0.25rem);
+    }
+  }
 }

@@ -17,6 +17,7 @@ import {
   Ruler,
   Timer,
 } from "./overlays";
+import { Outline } from "./Outline";
 import { exportPages, getPages, importPdf } from "./pdf";
 
 import "./YashTools.scss";
@@ -45,7 +46,14 @@ const save = (patch: { paper?: Paper; folded?: boolean }) => {
   }
 };
 
-type Panel = "table" | "pdf" | "equation" | "code" | "template" | "measure";
+type Panel =
+  | "table"
+  | "pdf"
+  | "equation"
+  | "code"
+  | "template"
+  | "measure"
+  | "outline";
 
 const PEN_KEYS = [
   "currentItemStrokeColor",
@@ -171,6 +179,12 @@ export const YashTools = ({ api }: { api: ExcalidrawImperativeAPI }) => {
                 },
                 paper !== "plain",
               )}
+              {button(
+                "Outline",
+                "☰",
+                () => open("outline"),
+                panel === "outline",
+              )}
               {button("Table", "▦", () => open("table"), panel === "table")}
               {button("PDF", "📄", () => open("pdf"), panel === "pdf")}
               {button(
@@ -208,6 +222,7 @@ export const YashTools = ({ api }: { api: ExcalidrawImperativeAPI }) => {
 
         {panel && !folded && (
           <div className="ym-panel">
+            {panel === "outline" && <Outline api={api} />}
             {panel === "table" && (
               <>
                 <label>
