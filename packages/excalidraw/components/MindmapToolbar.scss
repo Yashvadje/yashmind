@@ -55,3 +55,9 @@
   border-radius: 10px;
   pointer-events: none;
 }
+
+/* clear of the always-open menu and the style panel beside it */
+.excalidraw:not(.excalidraw--mobile):has(.dropdown-menu.main-menu)
+  .mindmap-toolbar {
+  left: min(calc(50% + 11rem), calc(100% - 14rem));
+}

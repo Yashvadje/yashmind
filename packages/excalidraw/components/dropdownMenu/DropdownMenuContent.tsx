@@ -21,6 +21,7 @@ const MenuContent = ({
   open = true,
   align = "end",
   style,
+  pinned = false,
 }: {
   children?: React.ReactNode;
   onClickOutside?: () => void;
@@ -31,6 +32,8 @@ const MenuContent = ({
   onSelect?: (event: Event) => void;
   open?: boolean;
   style?: React.CSSProperties;
+  /** stays open: Escape and outside clicks are left to the editor */
+  pinned?: boolean;
   align?: "start" | "center" | "end";
 }) => {
   const editorInterface = useEditorInterface();
@@ -56,7 +59,7 @@ const MenuContent = ({
   );
 
   useEffect(() => {
-    if (!open) {
+    if (!open || pinned) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -76,7 +79,7 @@ const MenuContent = ({
     return () => {
       document.removeEventListener(EVENT.KEYDOWN, onKeyDown, option);
     };
-  }, [callbacksRef, open]);
+  }, [callbacksRef, open, pinned]);
 
   const classNames = clsx(`dropdown-menu ${className}`, {
     "dropdown-menu--mobile": editorInterface.formFactor === "phone",

@@ -11,6 +11,8 @@ import ExcalidrawApp from "../App";
 
 describe("Test LanguageList", () => {
   it("rerenders UI on language change", async () => {
+    // the main menu is open by default here: start with it closed
+    localStorage.setItem("yashmind-main-menu", "closed");
     await render(<ExcalidrawApp />);
 
     // select rectangle tool to show properties menu

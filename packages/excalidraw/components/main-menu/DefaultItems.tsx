@@ -22,6 +22,7 @@ import {
 import { actionToggleViewMode } from "../../actions/actionToggleViewMode";
 import { getShortcutFromShortcutName } from "../../actions/shortcuts";
 import { trackEvent } from "../../analytics";
+import { exportToPdf } from "../../data/pdf";
 import { useUIAppState } from "../../context/ui-appState";
 import { useSetAtom } from "../../editor-jotai";
 import { useI18n } from "../../i18n";
@@ -143,6 +144,39 @@ export const SaveAsImage = () => {
   );
 };
 SaveAsImage.displayName = "SaveAsImage";
+
+export const ExportPdf = () => {
+  const app = useApp();
+  const setAppState = useExcalidrawSetAppState();
+  const { t } = useI18n();
+
+  return (
+    <DropdownMenuItem
+      icon={ExportIcon}
+      data-testid="pdf-export-button"
+      onSelect={async () => {
+        const elements = app.scene.getNonDeletedElements();
+        if (!elements.length) {
+          setAppState({ errorMessage: t("alerts.cannotExportEmptyCanvas") });
+          return;
+        }
+        try {
+          await exportToPdf(elements, app.state, app.files, app.getName());
+        } catch (error: any) {
+          // closing the save dialog is not an error
+          if (error?.name !== "AbortError") {
+            console.error(error);
+            setAppState({ errorMessage: error.message });
+          }
+        }
+      }}
+      aria-label={t("buttons.exportPdf")}
+    >
+      {t("buttons.exportPdf")}
+    </DropdownMenuItem>
+  );
+};
+ExportPdf.displayName = "ExportPdf";
 
 export const CommandPalette = (opts?: { className?: string }) => {
   const setAppState = useExcalidrawSetAppState();

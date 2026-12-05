@@ -290,3 +290,10 @@
     }
   }
 }
+
+/* the main menu stays open: move the style panel out from under it */
+.excalidraw:not(.excalidraw--mobile):has(.dropdown-menu.main-menu)
+  .selected-shape-actions-container {
+  position: relative;
+  left: 17.5rem;
+}
