@@ -37,10 +37,14 @@ const start = async () => {
     try {
       const sockets = await listen(port);
       sockets.on("connection", (socket) => {
-        // the tab that connected last is the one worked on
-        board = socket;
+        // work goes to the tab the user looked at last
+        board ??= socket;
         socket.on("message", (data) => {
-          const { id, result, error } = JSON.parse(data);
+          const { type, id, result, error } = JSON.parse(data);
+          if (type === "active") {
+            board = socket;
+            return;
+          }
           const call = pending.get(id);
           if (call) {
             pending.delete(id);
@@ -146,10 +150,10 @@ const TOOLS = [
     name: "add_topics",
     description: "Add subtopics under an existing mind map topic.",
     inputSchema: {
-      ...object(
-        { parent: string("Topic id or its text"), topics: TOPICS },
-        ["parent", "topics"],
-      ),
+      ...object({ parent: string("Topic id or its text"), topics: TOPICS }, [
+        "parent",
+        "topics",
+      ]),
       $defs,
     },
   },

@@ -19,6 +19,7 @@ import {
   Ruler,
   Timer,
 } from "./overlays";
+import { importDrawings } from "./importScene";
 import { Outline } from "./Outline";
 import { exportPages, getPages, importPdf } from "./pdf";
 
@@ -57,7 +58,8 @@ type Panel =
   | "template"
   | "measure"
   | "outline"
-  | "claude";
+  | "claude"
+  | "import";
 
 const PEN_KEYS = [
   "currentItemStrokeColor",
@@ -85,6 +87,7 @@ export const YashTools = ({ api }: { api: ExcalidrawImperativeAPI }) => {
   const pen = useRef<Record<string, unknown> | null>(null);
   const [highlighting, setHighlighting] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const drawingInput = useRef<HTMLInputElement>(null);
 
   // the link to the Claude connector on this computer
   const [linked, setLinked] = useState(() => !!read().claude);
@@ -172,6 +175,21 @@ export const YashTools = ({ api }: { api: ExcalidrawImperativeAPI }) => {
       {protractor && <Protractor />}
 
       <div className="ym-tools" onKeyDown={(event) => event.stopPropagation()}>
+        {/* no "accept": iPad greys out .excalidraw files when it is set */}
+        <input
+          ref={drawingInput}
+          type="file"
+          multiple
+          hidden
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = "";
+            if (files.length) {
+              setMessage("Importing…");
+              run(() => importDrawings(api, files));
+            }
+          }}
+        />
         <div className="ym-rail">
           <button
             type="button"
@@ -186,6 +204,11 @@ export const YashTools = ({ api }: { api: ExcalidrawImperativeAPI }) => {
           </button>
           {!folded && (
             <>
+              {button("Import", "📂", () => {
+                setMessage("");
+                setPanel("import");
+                drawingInput.current?.click();
+              })}
               {button(
                 connected ? "Claude ●" : "Claude",
                 "✳",
@@ -246,6 +269,21 @@ export const YashTools = ({ api }: { api: ExcalidrawImperativeAPI }) => {
 
         {panel && !folded && (
           <div className="ym-panel">
+            {panel === "import" && (
+              <>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => drawingInput.current?.click()}
+                >
+                  Choose drawings…
+                </button>
+                <p>
+                  Saved .excalidraw files are added to this board. Nothing on it
+                  is replaced.
+                </p>
+              </>
+            )}
             {panel === "claude" && (
               <ClaudePanel
                 api={api}

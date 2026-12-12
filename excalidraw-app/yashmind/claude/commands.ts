@@ -12,6 +12,7 @@ import {
 } from "@excalidraw/element";
 import { CaptureUpdateAction, getCommonBounds } from "@excalidraw/excalidraw";
 
+import { showAll } from "../importScene";
 import { insert, uid } from "../scene";
 
 import type { ExcalidrawElement } from "@excalidraw/element/types";
@@ -140,7 +141,7 @@ export const createMindMap = (
     );
   }
   commit(api, [...before, ...map]);
-  api.setViewport({ target: map, fit: "scale-down", animation: true });
+  showAll(api);
   return `Created the mind map "${title}" with ${
     map.filter(isTopic).length - 1
   } topics.`;
@@ -336,7 +337,8 @@ export const addBoard = (
     card(column.title, 22, "#e9ecef");
     column.cards.forEach((label) => card(label, 16, COLORS[i % COLORS.length]));
   });
-  insert(api, items, { scrollTo: true });
+  insert(api, items);
+  showAll(api);
   return `Added a board with ${columns.length} column(s).`;
 };
 
@@ -452,7 +454,8 @@ export const addDiagram = (
       ...(edge.label && { label: { text: edge.label, fontSize: 14 } }),
     } as unknown as Skeleton);
   }
-  insert(api, items, { scrollTo: true });
+  insert(api, items);
+  showAll(api);
   return `Added a diagram with ${nodes.length} shapes.`;
 };
 
