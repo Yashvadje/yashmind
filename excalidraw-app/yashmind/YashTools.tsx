@@ -1,5 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { connectClaude } from "./claude/bridge";
+import { ClaudePanel } from "./claude/ClaudePanel";
 import { insertEquation, getSelectedEquation } from "./equation";
 import {
   TEMPLATES,
@@ -32,13 +34,14 @@ const read = () => {
     return JSON.parse(localStorage.getItem(STORAGE) || "{}") as {
       paper?: Paper;
       folded?: boolean;
+      claude?: boolean;
     };
   } catch {
     return {};
   }
 };
 
-const save = (patch: { paper?: Paper; folded?: boolean }) => {
+const save = (patch: { paper?: Paper; folded?: boolean; claude?: boolean }) => {
   try {
     localStorage.setItem(STORAGE, JSON.stringify({ ...read(), ...patch }));
   } catch {
@@ -53,7 +56,8 @@ type Panel =
   | "code"
   | "template"
   | "measure"
-  | "outline";
+  | "outline"
+  | "claude";
 
 const PEN_KEYS = [
   "currentItemStrokeColor",
@@ -81,6 +85,20 @@ export const YashTools = ({ api }: { api: ExcalidrawImperativeAPI }) => {
   const pen = useRef<Record<string, unknown> | null>(null);
   const [highlighting, setHighlighting] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+
+  // the link to the Claude connector on this computer
+  const [linked, setLinked] = useState(() => !!read().claude);
+  const [connected, setConnected] = useState(false);
+  useEffect(() => {
+    if (!linked) {
+      return;
+    }
+    const disconnect = connectClaude(api, setConnected);
+    return () => {
+      disconnect();
+      setConnected(false);
+    };
+  }, [api, linked]);
 
   const toggleHighlighter = () => {
     if (pen.current) {
@@ -168,6 +186,12 @@ export const YashTools = ({ api }: { api: ExcalidrawImperativeAPI }) => {
           </button>
           {!folded && (
             <>
+              {button(
+                connected ? "Claude ●" : "Claude",
+                "✳",
+                () => open("claude"),
+                panel === "claude",
+              )}
               {button("Highlight", "🖍", toggleHighlighter, highlighting)}
               {button(
                 paper === "plain" ? "Paper" : paper,
@@ -222,6 +246,17 @@ export const YashTools = ({ api }: { api: ExcalidrawImperativeAPI }) => {
 
         {panel && !folded && (
           <div className="ym-panel">
+            {panel === "claude" && (
+              <ClaudePanel
+                api={api}
+                linked={linked}
+                connected={connected}
+                onToggle={() => {
+                  save({ claude: !linked });
+                  setLinked(!linked);
+                }}
+              />
+            )}
             {panel === "outline" && <Outline api={api} />}
             {panel === "table" && (
               <>
